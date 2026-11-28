@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:collection/collection.dart';
 import 'package:flutterware/comparison_report.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,7 @@ import '../../ui/empty_state.dart';
 import '../../ui/tappable.dart';
 import '../../ui/theme.dart';
 import '../../utils/string/plural.dart';
+import '../causes.dart';
 import '../finding_face.dart';
 import '../shot_store.dart';
 import 'channel_signature.dart';
@@ -20,6 +22,8 @@ const findingsTabKey = Key('comparison-findings');
 Key findingRowKey(String id) => ValueKey('findings.row.$id');
 
 const findingsSamePictureKey = Key('comparison-findings.same-picture');
+
+Key findingsCauseKey(String words) => ValueKey('findings.cause.$words');
 
 /// Everything worth attention, both halves together: what looks different
 /// first, and what has the same picture folded under it.
@@ -42,7 +46,12 @@ class FindingsTab extends StatefulWidget {
     required this.store,
     required this.onOpen,
     this.samePictureOpen,
+    this.cause,
   });
+
+  /// The shared change the list is narrowed to, by its words, or null for all
+  /// of them. Held by the page for the reason [samePictureOpen] is.
+  final ValueNotifier<String?>? cause;
 
   final ComparisonIndex index;
   final ShotStore store;
@@ -67,6 +76,13 @@ class _FindingsTabState extends State<FindingsTab> {
   final _own = ValueNotifier(false);
 
   ValueNotifier<bool> get _open => widget.samePictureOpen ?? _own;
+
+  final _ownCause = ValueNotifier<String?>(null);
+
+  ValueNotifier<String?> get _cause => widget.cause ?? _ownCause;
+
+  /// The shared changes listed before the rest are counted.
+  static const _causesShown = 6;
 
   @override
   Widget build(BuildContext context) {
@@ -105,24 +121,44 @@ class _FindingsTabState extends State<FindingsTab> {
       framed: framed,
       onOpen: widget.onOpen,
     );
-    return ValueListenableBuilder(
-      valueListenable: _open,
-      builder: (context, open, _) {
+    var causes = sharedCauses(findings);
+    return ListenableBuilder(
+      listenable: Listenable.merge([_open, _cause]),
+      builder: (context, _) {
+        var picked = causes
+            .where((cause) => cause.words == _cause.value)
+            .firstOrNull;
+        bool listed(ComparedFinding finding) =>
+            picked == null ||
+            picked.findings.contains(causeFindingKey(finding));
+        var quiet = samePicture.where(listed).toList();
+        // A change picked is a change asked to be seen, under the same picture
+        // or not.
+        var open = _open.value || picked != null;
         var entries = <Widget>[
           _Summary(
             different: different.length,
             samePicture: samePicture.length,
           ),
-          for (var finding in different) row(finding),
-          if (samePicture.isNotEmpty)
+          if (causes.isNotEmpty)
+            _SharedChanges(
+              causes.take(_causesShown).toList(),
+              more: causes.length - _causesShown,
+              of: findings.length,
+              picked: picked?.words,
+              onPick: (words) =>
+                  _cause.value = words == _cause.value ? null : words,
+            ),
+          for (var finding in different.where(listed)) row(finding),
+          if (quiet.isNotEmpty)
             _SamePictureHeader(
-              samePicture,
+              quiet,
               open: open,
-              onToggle: () => _open.value = !open,
+              onToggle: () => _open.value = !_open.value,
             ),
           // No frames: the two of them would be the same picture.
           if (open)
-            for (var finding in samePicture) row(finding, framed: false),
+            for (var finding in quiet) row(finding, framed: false),
         ];
         return ListView.separated(
           key: findingsTabKey,
@@ -139,7 +175,111 @@ class _FindingsTabState extends State<FindingsTab> {
   @override
   void dispose() {
     _own.dispose();
+    _ownCause.dispose();
     super.dispose();
+  }
+}
+
+/// The changes that show up in more than one finding, the widest first, each
+/// narrowing the list to where it is.
+class _SharedChanges extends StatelessWidget {
+  const _SharedChanges(
+    this.causes, {
+    required this.more,
+    required this.of,
+    required this.picked,
+    required this.onPick,
+  });
+
+  final List<ChangeCause> causes;
+
+  /// How many are not listed.
+  final int more;
+
+  /// How many findings there are in all.
+  final int of;
+
+  final String? picked;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    var colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: FwSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: FwSpacing.xl,
+              vertical: FwSpacing.xs,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Shared changes',
+                    style: context.type.micro.copyWith(color: colors.mut),
+                  ),
+                ),
+                if (picked != null)
+                  Tappable(
+                    onTap: () => onPick(picked!),
+                    child: Text(
+                      'Show all findings',
+                      style: context.type.micro.copyWith(
+                        color: colors.accentDark,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          for (var cause in causes)
+            Tappable(
+              key: findingsCauseKey(cause.words),
+              onTap: () => onPick(cause.words),
+              child: Container(
+                color: cause.words == picked
+                    ? colors.accent.withValues(alpha: 0.10)
+                    : null,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: FwSpacing.xl,
+                  vertical: FwSpacing.xs,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        cause.words,
+                        style: context.type.body,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Gap(FwSpacing.lg),
+                    Text(
+                      'in ${cause.findings.length} of $of',
+                      style: context.type.micro.copyWith(color: colors.mut),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (more > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: FwSpacing.xl,
+                vertical: FwSpacing.xs,
+              ),
+              child: Text(
+                'and $more more',
+                style: context.type.micro.copyWith(color: colors.mut),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
