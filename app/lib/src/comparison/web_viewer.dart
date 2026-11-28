@@ -154,6 +154,9 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
   /// Whether the findings tab lists what has the same picture.
   final _samePictureOpen = ValueNotifier(false);
 
+  /// The shared change the findings tab is narrowed to.
+  final _cause = ValueNotifier<String?>(null);
+
   /// The two halves the tabs draw, filled once from the file. [HalfStage.done]
   /// from the start: the run this page shows already happened.
   ComparisonHalf? _previews;
@@ -370,6 +373,7 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
         store: _store,
         onOpen: _move,
         samePictureOpen: _samePictureOpen,
+        cause: _cause,
       );
     }
     if (tab == 'scenarios' && index.scenarios.isEmpty) {
@@ -419,6 +423,7 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
   void dispose() {
     unawaited(_fragment?.cancel());
     _samePictureOpen.dispose();
+    _cause.dispose();
     _previews?.dispose();
     _scenarios?.dispose();
     super.dispose();

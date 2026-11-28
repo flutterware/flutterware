@@ -213,6 +213,41 @@ void main() {
     expect(store.asked, contains('matcha.png'));
   });
 
+  testWidgets('a change two findings share is listed, and narrows the list', (
+    tester,
+  ) async {
+    ComparedItem logged(String id) => ComparedItem(
+      id: id,
+      state: ComparedState.changed,
+      events: const EventChannel(added: ['analytics opened'], removed: []),
+    );
+    await pump(
+      tester,
+      previews: [
+        logged('demo/a.dart#a'),
+        logged('demo/b.dart#b'),
+        pixels('demo/c.dart#c', 0.4),
+      ],
+    );
+
+    expect(find.text('Shared changes'), findsOneWidget);
+    expect(find.text('in 2 of 3'), findsOneWidget);
+    expect(find.byKey(findingRowKey('demo/c.dart#c')), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(findingsCauseKey('analytics opened: new event')),
+    );
+    await tester.pumpAndSettle();
+
+    // Only where it is, and shown although their pictures did not move.
+    expect(find.byKey(findingRowKey('demo/c.dart#c')), findsNothing);
+    expect(find.byKey(findingRowKey('demo/a.dart#a')), findsOneWidget);
+
+    await tester.tap(find.text('Show all findings'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(findingRowKey('demo/c.dart#c')), findsOneWidget);
+  });
+
   testWidgets('says when nothing looks different', (tester) async {
     await pump(
       tester,
