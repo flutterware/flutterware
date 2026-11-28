@@ -54,7 +54,8 @@ another in every screen. The comment uses `__MOSAIC_URL__` and `__VIEWER_URL__`
 placeholders, for your workflow to replace once it has uploaded the files. A
 change that left the picture the same is counted apart, as `1 same picture` in
 the heading, and its row says what did change, such as `same picture · events`.
-When nothing looks different there is no `mosaic.png`.
+The table's change column gives how much of the frame moved, the step to open,
+or the change in words. When nothing looks different there is no `mosaic.png`.
 
 ## In CI
 

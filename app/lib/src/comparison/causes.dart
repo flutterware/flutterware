@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:flutterware/comparison_report.dart';
 
 /// One change a branch made, and the findings it shows up in.
@@ -30,12 +31,7 @@ List<ChangeCause> sharedCauses(Iterable<ComparedFinding> findings) {
   var seen = <_Fact, Set<String>>{};
   for (var finding in findings) {
     var key = causeFindingKey(finding);
-    var items = [
-      ?finding.preview,
-      for (var step in finding.scenario?.items ?? const <ComparedItem>[])
-        if (isComparedFinding(step.state)) step,
-    ];
-    for (var item in items) {
+    for (var item in _changed(finding)) {
       for (var fact in _factsOf(item)) {
         (seen[fact] ??= {}).add(key);
       }
@@ -53,6 +49,36 @@ List<ChangeCause> sharedCauses(Iterable<ComparedFinding> findings) {
       ChangeCause(words: cause.words, findings: cause.findings),
   ];
 }
+
+/// What [finding] changed, in the words the shared changes use, and how many
+/// more changes it has. The widest of [shared] it is part of is named where
+/// there is one. Null when it records no change to name.
+({String words, int more})? changeOf(
+  ComparedFinding finding,
+  List<ChangeCause> shared,
+) {
+  var key = causeFindingKey(finding);
+  var own = _joined({
+    for (var item in _changed(finding))
+      for (var fact in _factsOf(item)) fact: {key},
+  });
+  if (own.isEmpty) return null;
+  own.sort((a, b) {
+    var by = a.rank.compareTo(b.rank);
+    return by != 0 ? by : a.words.compareTo(b.words);
+  });
+  var widest = shared
+      .where((cause) => cause.findings.contains(key))
+      .firstOrNull;
+  return (words: widest?.words ?? own.first.words, more: own.length - 1);
+}
+
+/// The entry, or the flow's changed steps.
+List<ComparedItem> _changed(ComparedFinding finding) => [
+  ?finding.preview,
+  for (var step in finding.scenario?.items ?? const <ComparedItem>[])
+    if (isComparedFinding(step.state)) step,
+];
 
 /// What one line of a finding says, without the screen it says it on.
 typedef _Fact = ({String kind, String at, String base, String head});
