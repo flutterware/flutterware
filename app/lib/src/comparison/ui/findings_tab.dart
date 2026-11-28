@@ -249,9 +249,21 @@ class _FindingRow extends StatelessWidget {
   /// the mosaic makes — [scenarioFace].
   ComparedItem? get _face => switch (finding) {
     ComparedFinding(:var preview?) => preview,
-    ComparedFinding(:var scenario?) => scenarioFace(scenario),
+    ComparedFinding(:var scenario?) =>
+      scenarioFace(scenario) ??
+          // A stand-in for a branch only one run has: no step of the flow is a
+          // finding, and the branch's own frames are the picture of it.
+          (branchFace(scenario) == null
+              ? null
+              : ComparedItem(id: '', state: finding.state)),
     _ => null,
   };
+
+  /// The branches only one run has, named: `new branch: a matcha`.
+  List<String> get _branches => [
+    for (var branch in finding.scenario?.branches ?? const <BranchDelta>[])
+      '${branch.added ? 'new' : 'removed'} branch: ${branch.label}',
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -317,6 +329,14 @@ class _FindingRow extends StatelessWidget {
                     style: context.type.micro.copyWith(color: colors.mut),
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if (_branches.isNotEmpty) ...[
+                    const Gap(FwSpacing.xs),
+                    Text(
+                      _branches.join(', '),
+                      style: context.type.caption.copyWith(color: colors.ink2),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                   // Which steps, the way the comment says it: a flow's verdict
                   // is a roll-up, and the row was the one place on the page
                   // that could not name what inside it changed.
@@ -408,8 +428,16 @@ class _Frames extends StatefulWidget {
   /// diff to say — drawn in a cell that suits most screens well enough.
   static const unknownAspect = 3 / 4;
 
+  /// A scenario face's frames — the step's, or a branch's where the flow has
+  /// no step to show.
+  ({FrameRef? base, FrameRef? head})? get frames {
+    var scenario = finding.scenario;
+    if (scenario == null) return null;
+    return scenario.frames[face.id] ?? branchFace(scenario);
+  }
+
   Size get cell {
-    var frames = finding.scenario?.frames[face.id];
+    var frames = this.frames;
     var diff = face.pixels?.diff;
     var (width, height) = switch ((frames?.head ?? frames?.base, diff)) {
       (var ref?, _) => (ref.width, ref.height),
@@ -462,8 +490,8 @@ class _FramesState extends State<_Frames> {
   /// A preview names its frames by cache key and a scenario step by path, and
   /// the row does not get to care which: [ShotPair] has a door for each.
   void unawaitedLoad() {
-    if (widget.finding.scenario case var scenario?) {
-      var frames = scenario.frames[widget.face.id];
+    if (widget.finding.scenario != null) {
+      var frames = widget.frames;
       _shots
           .loadFrames(
             base: frames?.base,

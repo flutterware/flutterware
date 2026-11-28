@@ -580,7 +580,23 @@ ScenarioComparison compareScenarioSteps({
   return ScenarioComparison(
     scenario: scenario,
     items: items,
-    branches: alignment.branches,
+    branches: [
+      for (var (index, branch) in alignment.branches.indexed)
+        BranchDelta(
+          label: branch.label,
+          added: branch.added,
+          steps: branch.steps,
+          path: branch.path,
+          shots: [
+            for (var step in alignment.branchSteps[index])
+              (
+                label: step.label,
+                frame: (branch.added ? headByIndex : baseByIndex)[step.index]
+                    ?.frame,
+              ),
+          ],
+        ),
+    ],
     state: switch ((baseFailures.isNotEmpty, headFailures.isNotEmpty)) {
       (true, true) => ComparedState.failed,
       (false, true) => ComparedState.broke,

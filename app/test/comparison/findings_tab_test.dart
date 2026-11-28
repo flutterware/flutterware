@@ -162,6 +162,57 @@ void main() {
     expect(find.text('head'), findsOneWidget);
   });
 
+  testWidgets('a flow that only gained a branch names it and pictures it', (
+    tester,
+  ) async {
+    var store = _RecordingShots();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme,
+        home: Scaffold(
+          body: FindingsTab(
+            index: const ComparisonIndex(
+              base: 'abc123',
+              against: 'origin/master',
+              previewItems: [],
+              scenarios: [
+                ScenarioComparison(
+                  scenario: 'test/pay_test.dart#Pay',
+                  state: ComparedState.changed,
+                  items: [],
+                  branches: [
+                    BranchDelta(
+                      label: 'a matcha',
+                      added: true,
+                      steps: 1,
+                      path: [],
+                      shots: [
+                        (
+                          label: 'Matcha',
+                          frame: FrameRef(
+                            path: 'matcha.png',
+                            width: 4,
+                            height: 4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            store: store,
+            onOpen: (tab, id) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('new branch: a matcha'), findsOneWidget);
+    expect(store.asked, contains('matcha.png'));
+  });
+
   testWidgets('says when nothing looks different', (tester) async {
     await pump(
       tester,

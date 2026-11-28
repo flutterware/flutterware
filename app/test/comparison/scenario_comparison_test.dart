@@ -666,6 +666,44 @@ void main() {
     });
   });
 
+  // One row for the branch, and the pictures of every step in it: a branch with
+  // only a count was a screen nobody could look at.
+  test('a new branch keeps the frame of each of its steps', () {
+    FrameRef frameAt(int index) =>
+        FrameRef(path: '/frames/$index.raw', width: 8, height: 8);
+    ScenarioStepShot framed(ScenarioStepShot from) => ScenarioStepShot(
+      step: from.step,
+      rgba: from.rgba,
+      width: from.width,
+      height: from.height,
+      tree: from.tree,
+      frame: frameAt(from.step.index),
+    );
+
+    var result = compare(
+      [shot(1, name: 'Cart')],
+      [
+        shot(1, name: 'Cart'),
+        framed(
+          shot(2, name: 'Sheet', parent: 1, branch: 'pay', position: '0#1'),
+        ),
+        framed(shot(3, name: 'Done', parent: 2, position: '0#2')),
+      ],
+    );
+
+    var branch = result.branches.single;
+    expect(branch.steps, 2);
+    expect(
+      [for (var step in branch.shots) (step.label, step.frame?.path)],
+      [('Sheet', '/frames/2.raw'), ('Done', '/frames/3.raw')],
+    );
+    var read = ScenarioComparison.fromJson(result.toJson()).branches.single;
+    expect(
+      [for (var step in read.shots) (step.label, step.frame?.path)],
+      [('Sheet', '/frames/2.raw'), ('Done', '/frames/3.raw')],
+    );
+  });
+
   test('the json carries the steps, the branches and the verdict', () {
     var base = [shot(1, name: 'Cart')];
     var head = [

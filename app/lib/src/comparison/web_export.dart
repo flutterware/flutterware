@@ -264,6 +264,36 @@ class ComparisonWebExporter {
     for (var scenario in scenarios?['items'] as List? ?? const []) {
       var into = 's${scenarioIndex++}';
       var taken = <String>{};
+
+      /// Encodes the frame [frame] names into this flow's folder, and points
+      /// it there.
+      void file(Object? frame) {
+        if (frame is! Map) return;
+        var ref = FrameRef.fromJson(frame.cast<String, Object?>());
+        if (ref == null || !ref.isDrawable) return;
+        var name = byPath.putIfAbsent(ref.path, () {
+          var source = File(ref.path);
+          if (!source.existsSync()) return null;
+          var base = p.basenameWithoutExtension(ref.path);
+          var claimed = '$base.png';
+          for (var n = 2; !taken.add(claimed); n++) {
+            claimed = '$base-$n.png';
+          }
+          var target = File(p.join(output, framesDir, into, claimed));
+          target.parent.createSync(recursive: true);
+          target.writeAsBytesSync(
+            encodeRgbaPng(
+              source.readAsBytesSync(),
+              width: ref.width,
+              height: ref.height,
+            ),
+          );
+          encoded++;
+          return p.url.join(framesDir, into, claimed);
+        });
+        if (name != null) frame['path'] = name;
+      }
+
       // Whole flows, not whole *steps*. A scenario is a picture per step laid
       // out as one graph, and dropping the unchanged steps out of a flow that
       // is a finding would leave the reader panning across holes — so the
@@ -272,32 +302,12 @@ class ComparisonWebExporter {
       for (var step in scenario['steps'] as List? ?? const []) {
         var frames = (step as Map)['frames'] as Map?;
         if (frames == null) continue;
-        for (var side in const ['base', 'head']) {
-          var frame = frames[side];
-          if (frame is! Map) continue;
-          var ref = FrameRef.fromJson(frame.cast<String, Object?>());
-          if (ref == null || !ref.isDrawable) continue;
-          var name = byPath.putIfAbsent(ref.path, () {
-            var source = File(ref.path);
-            if (!source.existsSync()) return null;
-            var base = p.basenameWithoutExtension(ref.path);
-            var claimed = '$base.png';
-            for (var n = 2; !taken.add(claimed); n++) {
-              claimed = '$base-$n.png';
-            }
-            var file = File(p.join(output, framesDir, into, claimed));
-            file.parent.createSync(recursive: true);
-            file.writeAsBytesSync(
-              encodeRgbaPng(
-                source.readAsBytesSync(),
-                width: ref.width,
-                height: ref.height,
-              ),
-            );
-            encoded++;
-            return p.url.join(framesDir, into, claimed);
-          });
-          if (name != null) frame['path'] = name;
+        file(frames['base']);
+        file(frames['head']);
+      }
+      for (var branch in scenario['branches'] as List? ?? const []) {
+        for (var shot in (branch as Map)['shots'] as List? ?? const []) {
+          file((shot as Map)['frame']);
         }
       }
     }

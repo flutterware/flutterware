@@ -315,6 +315,54 @@ void main() {
     });
   });
 
+  test("a new branch's frames are written into the page too", () async {
+    var frame = writeFrame('branch.raw', 90);
+    var out = p.join(temp.path, 'page');
+    var export = await exporter.export(
+      index: {
+        'previews': {'items': <Object?>[]},
+        'scenarios': {
+          'items': [
+            {
+              'id': 'test/shop.dart#Checkout',
+              'state': 'changed',
+              'steps': <Object?>[],
+              'branches': [
+                {
+                  'label': 'pay',
+                  'state': 'added',
+                  'steps': 1,
+                  'shots': [
+                    {
+                      'label': 'Sheet',
+                      'frame': {'path': frame, 'width': 4, 'height': 4},
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      cache: cache,
+      against: 'master',
+      output: out,
+    );
+
+    expect(export.frames, 1);
+    var written = jsonDecode(
+      File(p.join(out, 'index.json')).readAsStringSync(),
+    ) as Map<String, Object?>;
+    var scenario =
+        ((written['scenarios']! as Map)['items'] as List).single as Map;
+    var shot =
+        (((scenario['branches'] as List).single as Map)['shots'] as List).single
+            as Map;
+    var path = (shot['frame'] as Map)['path'] as String;
+    expect(path, startsWith('frames/'));
+    expect(File(p.join(out, path)).existsSync(), isTrue);
+  });
+
   test('the page holds the viewer, the index and a PNG per frame', () async {
     file('k-base', 40);
     file('k-head', 200);
