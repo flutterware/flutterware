@@ -349,7 +349,9 @@ void main() {
 
   // Every finding is listed; a page that decoded four hundred pairs of frames
   // would spend its memory on rows nobody has scrolled to.
-  testWidgets('only the first rows ask for their frames', (tester) async {
+  testWidgets('a row asks for its frames when it comes into view', (
+    tester,
+  ) async {
     var store = _RecordingShots();
     await tester.pumpWidget(
       MaterialApp(
@@ -360,11 +362,11 @@ void main() {
               base: 'abc123',
               against: 'origin/master',
               previewItems: [
-                for (var n = 0; n < FindingsTab.framedRows + 5; n++)
+                for (var n = 0; n < 100; n++)
                   ComparedItem(
                     // Zero-padded so the ranking's tiebreak — the id — is the
                     // order they were written in.
-                    id: 'demo/e${'$n'.padLeft(2, '0')}.dart#e',
+                    id: 'demo/e${'$n'.padLeft(3, '0')}.dart#e',
                     state: ComparedState.changed,
                     shots: (base: 'b$n', head: 'h$n'),
                   ),
@@ -380,7 +382,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.asked, contains('h0'));
-    expect(store.asked, isNot(contains('h${FindingsTab.framedRows}')));
+    // Nothing has been decoded for a row nobody has scrolled to.
+    expect(store.asked, isNot(contains('h99')));
+
+    await tester.scrollUntilVisible(
+      find.byKey(findingRowKey('demo/e099.dart#e')),
+      600,
+    );
+    await tester.pumpAndSettle();
+
+    // Far past the twentieth, which is where they used to stop.
+    expect(store.asked, contains('h99'));
   });
 
   // Drawn at eighty-four pixels; decoded at twenty times that would be a

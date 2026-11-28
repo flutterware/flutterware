@@ -55,17 +55,6 @@ class FindingsTab extends StatefulWidget {
   /// null keeps it here.
   final ValueNotifier<bool>? samePictureOpen;
 
-  /// How many rows get their frames.
-  ///
-  /// Every finding is listed; the ones past this are listed without pictures.
-  /// A frame is a decoded `ui.Image` held for as long as its row is mounted,
-  /// and a page with four hundred findings that decoded all of them would
-  /// spend its memory on rows nobody has scrolled to — the same arithmetic
-  /// `ShotPair` makes when it disposes on every selection change. Twenty is
-  /// the mosaic's cap, for the same reason and in the same place in the
-  /// argument.
-  static const framedRows = 20;
-
   /// How wide a row gets: a name, its verdict and two thumbnails, near
   /// enough to read as one line.
   static const rowMaxWidth = 1040.0;
@@ -105,7 +94,12 @@ class _FindingsTabState extends State<FindingsTab> {
         child: child,
       ),
     );
-    Widget row(ComparedFinding finding, {required bool framed}) => _FindingRow(
+    // Every row that looks different gets its frames. The list builds a row
+    // as it scrolls into view and drops it, frames and all, once it is well
+    // out — so what is decoded is what is on screen, however long the list.
+    // Capped at twenty instead, the rows past it had no picture and nothing
+    // said why.
+    Widget row(ComparedFinding finding, {bool framed = true}) => _FindingRow(
       finding: finding,
       store: widget.store,
       framed: framed,
@@ -119,8 +113,7 @@ class _FindingsTabState extends State<FindingsTab> {
             different: different.length,
             samePicture: samePicture.length,
           ),
-          for (var (at, finding) in different.indexed)
-            row(finding, framed: at < FindingsTab.framedRows),
+          for (var finding in different) row(finding),
           if (samePicture.isNotEmpty)
             _SamePictureHeader(
               samePicture,
