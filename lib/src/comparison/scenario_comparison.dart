@@ -21,6 +21,7 @@ class BranchDelta {
     required this.added,
     required this.steps,
     required this.path,
+    this.shots = const [],
   });
 
   final String label;
@@ -33,6 +34,11 @@ class BranchDelta {
 
   /// Where the split is, innermost last.
   final List<String> path;
+
+  /// Each of its steps in the order it ran, with the picture it drew on the
+  /// side that has the branch. Empty in a report written before they were
+  /// kept, and [steps] still says how many there were.
+  final List<({String label, FrameRef? frame})> shots;
 }
 
 /// Hands out a flow's step ids, each of them once.
@@ -232,6 +238,11 @@ class ScenarioComparison {
             'state': branch.added ? 'added' : 'removed',
             'steps': branch.steps,
             if (branch.path.isNotEmpty) 'path': branch.path,
+            if (branch.shots.isNotEmpty)
+              'shots': [
+                for (var shot in branch.shots)
+                  {'label': shot.label, 'frame': ?shot.frame?.toJson()},
+              ],
           },
       ],
     'steps': [
@@ -312,6 +323,15 @@ class ScenarioComparison {
             added: branch['state'] == 'added',
             steps: branch['steps'] as int? ?? 0,
             path: (branch['path'] as List? ?? const []).cast<String>(),
+            shots: [
+              for (var shot in branch['shots'] as List? ?? const [])
+                (
+                  label: (shot as Map)['label'] as String? ?? '',
+                  frame: FrameRef.fromJson(
+                    (shot['frame'] as Map?)?.cast<String, Object?>(),
+                  ),
+                ),
+            ],
           ),
       ],
     );

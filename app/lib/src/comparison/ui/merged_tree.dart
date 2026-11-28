@@ -13,6 +13,7 @@ import '../../utils/graphite.dart';
 import '../finding_face.dart';
 import '../shot_store.dart';
 import 'channel_signature.dart';
+import 'shot_image.dart';
 import 'stage.dart';
 import 'state_chip.dart';
 
@@ -216,6 +217,12 @@ class _MergedTreeState extends State<MergedTree> {
                       branch,
                       width: nodeWidth,
                     ),
+                    _BranchStepCell(:var branch, :var at) => _BranchStep(
+                      branch,
+                      at: at,
+                      width: nodeWidth,
+                      store: widget.store,
+                    ),
                   };
                 },
               ),
@@ -291,6 +298,13 @@ class _StepCell extends _Cell {
   final ComparedItem item;
 }
 
+/// One step of a branch only one run has, drawn with its picture.
+class _BranchStepCell extends _Cell {
+  const _BranchStepCell(this.branch, this.at);
+  final BranchDelta branch;
+  final int at;
+}
+
 class _BranchCell extends _Cell {
   const _BranchCell(this.branch);
   final BranchDelta branch;
@@ -345,9 +359,20 @@ class _MergedGraph {
     // A branch only one run has: one node, wherever it forked from.
     for (var (index, branch) in scenario.branches.indexed) {
       var id = 'branch:$index:${branch.label}';
-      cells[id] = _BranchCell(branch);
       var parent = _lastOfLane(branch.path.join(' › '), lanes);
-      if (parent != null) (next[parent] ??= []).add(id);
+      // A node per step where the steps have pictures, in the order they ran;
+      // one node saying how many there were where they do not.
+      if (branch.shots.isEmpty) {
+        cells[id] = _BranchCell(branch);
+        if (parent != null) (next[parent] ??= []).add(id);
+        continue;
+      }
+      for (var at = 0; at < branch.shots.length; at++) {
+        var step = '$id:$at';
+        cells[step] = _BranchStepCell(branch, at);
+        if (parent != null) (next[parent] ??= []).add(step);
+        parent = step;
+      }
     }
 
     return _MergedGraph(
@@ -399,12 +424,119 @@ class _OneSidedBranch extends StatelessWidget {
           StateChip(state),
           const Gap(FwSpacing.xs),
           Text(
+            branch.label,
+            style: context.type.caption,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
             '${branch.steps} step${branch.steps == 1 ? '' : 's'}',
             style: context.type.caption.copyWith(color: context.colors.mut),
           ),
         ],
       ),
     );
+  }
+}
+
+/// One step of a branch one run has: its picture, enlarged when tapped. The
+/// branch's own name and state head the first of them.
+class _BranchStep extends StatefulWidget {
+  const _BranchStep(
+    this.branch, {
+    required this.at,
+    required this.width,
+    required this.store,
+  });
+
+  final BranchDelta branch;
+  final int at;
+  final double width;
+  final ShotStore store;
+
+  @override
+  State<_BranchStep> createState() => _BranchStepState();
+}
+
+class _BranchStepState extends State<_BranchStep> {
+  /// The frame at full size, loaded when first asked for and kept as long as
+  /// the node: the enlarged view draws from it until it has closed.
+  late final _shots = ShotPair(widget.store);
+
+  ({String label, FrameRef? frame}) get _shot => widget.branch.shots[widget.at];
+
+  Future<void> _enlarge() async {
+    var frame = _shot.frame;
+    if (frame == null) return;
+    var added = widget.branch.added;
+    await _shots.loadFrames(
+      base: added ? null : frame,
+      head: added ? frame : null,
+    );
+    if (!mounted) return;
+    await showEnlargedStage(
+      context,
+      title: '${widget.branch.label} › ${_shot.label}',
+      shots: _shots,
+      mode: StageMode.sideBySide,
+      onMode: (_) {},
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    var colors = context.colors;
+    var state = widget.branch.added
+        ? ComparedState.added
+        : ComparedState.removed;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: FwSpacing.md),
+      child: Tappable.builder(
+        onTap: _enlarge,
+        // The tint goes behind the picture, as on a step's node.
+        builder: (context, hovered) => SizedBox(
+          width: widget.width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: _thumbHeight,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  border: Border.all(color: state.colorIn(context), width: 2),
+                  color: hovered ? colors.hoverOverlay : colors.panel,
+                ),
+                child: _Thumbnail(_shot.frame, store: widget.store),
+              ),
+              const Gap(FwSpacing.xs),
+              Text(
+                _shot.label,
+                style: context.type.caption,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (widget.at == 0) ...[
+                const Gap(2),
+                StateChip(state),
+                const Gap(2),
+                Text(
+                  widget.branch.label,
+                  style: context.type.micro.copyWith(color: colors.mut),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _shots.dispose();
+    super.dispose();
   }
 }
 
@@ -444,11 +576,25 @@ double _nodeWidthFor(ScenarioComparison scenario) {
   // and every phone in it goes back to being letterboxed in a box of the wrong
   // shape — which is the whitespace this function exists to remove.
   var seen = <double, int>{};
-  for (var item in scenario.items) {
-    var pixels = item.pixels?.diff;
-    if (pixels == null || pixels.width <= 0 || pixels.height <= 0) continue;
-    var aspect = pixels.width / pixels.height;
+  void count(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    var aspect = width / height;
     seen[aspect] = (seen[aspect] ?? 0) + 1;
+  }
+
+  for (var item in scenario.items) {
+    // A step with nothing to compare has its shape in its frame.
+    if (item.pixels?.diff case var pixels?) {
+      count(pixels.width, pixels.height);
+    } else if (scenario.frames[item.id] case var frames?) {
+      var frame = frames.head ?? frames.base;
+      count(frame?.width ?? 0, frame?.height ?? 0);
+    }
+  }
+  for (var branch in scenario.branches) {
+    for (var shot in branch.shots) {
+      count(shot.frame?.width ?? 0, shot.frame?.height ?? 0);
+    }
   }
   if (seen.isEmpty) return 132;
   var common = seen.entries.reduce((a, b) => b.value > a.value ? b : a).key;

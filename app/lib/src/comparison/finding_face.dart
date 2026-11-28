@@ -229,6 +229,21 @@ FrameCrop? _cropAround(int x, int y, int width, int height, PixelDiff diff) {
   );
 }
 
+/// The frames a picture of [scenario] is taken from when no step of it has
+/// one: the first pictured step of a branch only one run has.
+({FrameRef? base, FrameRef? head})? branchFace(ScenarioComparison scenario) {
+  for (var branch in scenario.branches) {
+    for (var shot in branch.shots) {
+      if (shot.frame case var frame?) {
+        return branch.added
+            ? (base: null, head: frame)
+            : (base: frame, head: null);
+      }
+    }
+  }
+  return null;
+}
+
 /// The step a picture of [scenario] is taken from, or null when no finding
 /// step has frames.
 ///

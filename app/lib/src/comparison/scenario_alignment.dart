@@ -98,12 +98,23 @@ class AlignedPair {
   String get path => [...?branch, (head ?? base)!.label].join(' › ');
 }
 
+/// A branch one run has, with the steps it holds.
+typedef _Branch = ({BranchDelta delta, List<AlignableStep> steps});
+
 /// Two runs of one scenario, matched up.
 class ScenarioAlignment {
-  const ScenarioAlignment({required this.pairs, required this.branches});
+  const ScenarioAlignment({
+    required this.pairs,
+    required this.branches,
+    this.branchSteps = const [],
+  });
 
   final List<AlignedPair> pairs;
   final List<BranchDelta> branches;
+
+  /// The steps of each of [branches], in the order they ran — what the caller
+  /// takes their pictures from.
+  final List<List<AlignableStep>> branchSteps;
 
   /// Aligns two step lists.
   ///
@@ -123,7 +134,7 @@ class ScenarioAlignment {
     required List<AlignableStep> head,
   }) {
     var pairs = <AlignedPair>[];
-    var branches = <BranchDelta>[];
+    var branches = <_Branch>[];
     _alignChildren(
       _childrenOf(base, null),
       _childrenOf(head, null),
@@ -133,7 +144,11 @@ class ScenarioAlignment {
       pairs,
       branches,
     );
-    return ScenarioAlignment(pairs: pairs, branches: branches);
+    return ScenarioAlignment(
+      pairs: pairs,
+      branches: [for (var branch in branches) branch.delta],
+      branchSteps: [for (var branch in branches) branch.steps],
+    );
   }
 
   static List<AlignableStep> _childrenOf(
@@ -151,7 +166,7 @@ class ScenarioAlignment {
     List<AlignableStep> allHead,
     List<String> path,
     List<AlignedPair> pairs,
-    List<BranchDelta> branches,
+    List<_Branch> branches,
   ) {
     // A fork: every child of a split wears its branch label, and the label is
     // what identifies it. Matching these positionally would pair "guest" with
@@ -166,11 +181,12 @@ class ScenarioAlignment {
         if (left == null || right == null) {
           var only = (left ?? right)!;
           branches.add(
-            BranchDelta(
-              label: label,
+            _branch(
+              label,
+              left == null ? allHead : allBase,
+              only,
+              path,
               added: left == null,
-              steps: _subtreeSize(left == null ? allHead : allBase, only),
-              path: path,
             ),
           );
           continue;
@@ -228,7 +244,7 @@ class ScenarioAlignment {
     List<AlignableStep> allHead,
     List<String> path,
     List<AlignedPair> pairs,
-    List<BranchDelta> branches,
+    List<_Branch> branches,
   ) {
     // Splits hanging off a step that matched on neither side. Collected rather
     // than reported on sight, because the two sides' orphans are very often
@@ -310,7 +326,7 @@ class ScenarioAlignment {
     List<AlignableStep> allHead,
     List<String> path,
     List<AlignedPair> pairs,
-    List<BranchDelta> branches,
+    List<_Branch> branches,
   ) {
     for (var label in {for (var orphan in orphans) orphan.label}) {
       var mine = [
@@ -333,11 +349,12 @@ class ScenarioAlignment {
       }
       var only = (left ?? right)!;
       branches.add(
-        BranchDelta(
-          label: label,
+        _branch(
+          label,
+          only.isBase ? allBase : allHead,
+          only.root,
+          path,
           added: !only.isBase,
-          steps: _subtreeSize(only.isBase ? allBase : allHead, only.root),
-          path: path,
         ),
       );
     }
@@ -380,19 +397,42 @@ class ScenarioAlignment {
     }
   }
 
-  static int _subtreeSize(List<AlignableStep> steps, AlignableStep root) {
-    var count = 1;
+  static _Branch _branch(
+    String label,
+    List<AlignableStep> steps,
+    AlignableStep root,
+    List<String> path, {
+    required bool added,
+  }) {
+    var subtree = _subtree(steps, root);
+    return (
+      delta: BranchDelta(
+        label: label,
+        added: added,
+        steps: subtree.length,
+        path: path,
+      ),
+      steps: subtree,
+    );
+  }
+
+  /// [root] and every step under it, in the order they ran.
+  static List<AlignableStep> _subtree(
+    List<AlignableStep> steps,
+    AlignableStep root,
+  ) {
+    var under = [root];
     var frontier = [root.index];
     while (frontier.isNotEmpty) {
       var index = frontier.removeLast();
       for (var step in steps) {
         if (step.parent == index) {
-          count++;
+          under.add(step);
           frontier.add(step.index);
         }
       }
     }
-    return count;
+    return under..sort((a, b) => a.index.compareTo(b.index));
   }
 
   /// Longest common subsequence over signatures.

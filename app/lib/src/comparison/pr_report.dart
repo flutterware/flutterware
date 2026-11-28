@@ -229,7 +229,8 @@ _Finding _flowFinding(ScenarioComparison scenario) {
                     '${scenario.branches.length == 1 ? '' : 'es'}'
         : 'step `${face.id}`',
     item: face,
-    frames: face == null ? null : scenario.frames[face.id],
+    // A flow whose one change is a new branch has no step to picture it.
+    frames: face == null ? branchFace(scenario) : scenario.frames[face.id],
     unseen: scenarioUnseenChannels(scenario),
   );
 }
