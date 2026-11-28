@@ -3,11 +3,13 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutterware/comparison_report.dart';
+import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 import 'artifact.dart';
+import 'causes.dart';
 import 'finding_face.dart';
 import 'shot_cache.dart';
 
@@ -30,7 +32,7 @@ class PrReport {
 
 /// One cell of the mosaic: what to call it, and the two frames.
 class _MosaicRow {
-  const _MosaicRow({
+  _MosaicRow({
     required this.state,
     required this.id,
     required this.base,
@@ -38,6 +40,9 @@ class _MosaicRow {
     this.clusters = const [],
     this.crop,
   });
+
+  /// How many further findings show these same two pictures.
+  var alike = 0;
 
   /// The part of both frames to draw, or null for the whole — see [cropFor].
   final FrameCrop? crop;
@@ -60,6 +65,8 @@ class _MosaicRow {
 ///
 /// The mosaic is one row per finding, base beside head, capped at
 /// [mosaicRowCap] — it is the teaser, and the exported page is the artifact.
+/// Findings that show the same two pictures are one row saying how many: a
+/// screen every flow passes through was drawn once per flow.
 ///
 /// **Only what a picture can show.** A finding that changed what no screenshot
 /// sees — events, texts, the tree — is two identical frames, and a mosaic of
@@ -75,13 +82,25 @@ PrReport writePrReport({
   Directory(directory).createSync(recursive: true);
 
   var findings = _findings(artifact);
-  var rows = [
-    for (var finding
-        in findings
-            .where((finding) => finding.unseen.isEmpty)
-            .take(mosaicRowCap))
-      ?_row(finding, cache: cache),
-  ];
+  var rows = <_MosaicRow>[];
+  var pictured = <String, _MosaicRow>{};
+  // How far past the cap to look for more of the same: reading every frame of
+  // a large comparison to count them is not worth what it says.
+  for (var finding
+      in findings
+          .where((finding) => finding.unseen.isEmpty)
+          .take(mosaicRowCap * 4)) {
+    var picture = _pictureKey(finding, cache: cache);
+    if (picture == null) continue;
+    if (pictured[picture] case var row?) {
+      row.alike++;
+      continue;
+    }
+    if (rows.length == mosaicRowCap) continue;
+    if (_row(finding, cache: cache) case var row?) {
+      rows.add(pictured[picture] = row);
+    }
+  }
 
   String? mosaicPath;
   var mosaic = File(p.join(directory, 'mosaic.png'));
@@ -102,6 +121,8 @@ PrReport writePrReport({
       head: head,
       findings: findings,
       hasMosaic: mosaicPath != null,
+      pictured: rows.fold(0, (sum, row) => sum + 1 + row.alike),
+      mosaicFull: rows.length == mosaicRowCap,
     ),
   );
   return PrReport(commentPath: commentPath, mosaicPath: mosaicPath);
@@ -254,25 +275,58 @@ String? _oneLine(String? note) {
   return first.length < note.trim().length ? '$first …' : first;
 }
 
-_MosaicRow? _row(_Finding finding, {required ShotCache cache}) {
-  img.Image? decode(String? key, FrameRef? ref) {
+/// One side of a finding's picture as it is stored: the pixels and their size.
+typedef _Pixels = ({Uint8List rgba, int width, int height});
+
+({_Pixels? base, _Pixels? head}) _pixelsOf(
+  _Finding finding, {
+  required ShotCache cache,
+}) {
+  _Pixels? read(String? key, FrameRef? ref) {
     if (key != null) {
       var bytes = cache.read(key);
       var record = cache.meta(key);
       if (bytes == null || record == null) return null;
-      return _fromRgba(bytes, record.width, record.height);
+      return (rgba: bytes, width: record.width, height: record.height);
     }
     if (ref != null && ref.isDrawable) {
       var file = File(ref.path);
       if (!file.existsSync()) return null;
-      return _fromRgba(file.readAsBytesSync(), ref.width, ref.height);
+      return (
+        rgba: file.readAsBytesSync(),
+        width: ref.width,
+        height: ref.height,
+      );
     }
     return null;
   }
 
   var shots = finding.item?.shots;
-  var base = decode(shots?.base, finding.frames?.base);
-  var head = decode(shots?.head, finding.frames?.head);
+  return (
+    base: read(shots?.base, finding.frames?.base),
+    head: read(shots?.head, finding.frames?.head),
+  );
+}
+
+/// What two findings with the same two pictures agree on, or null for one with
+/// no picture.
+String? _pictureKey(_Finding finding, {required ShotCache cache}) {
+  var (:base, :head) = _pixelsOf(finding, cache: cache);
+  if (base == null && head == null) return null;
+  String side(_Pixels? pixels) => pixels == null
+      ? '-'
+      : '${pixels.width}×${pixels.height} ${sha1.convert(pixels.rgba)}';
+  return '${finding.state.name} ${side(base)} ${side(head)}';
+}
+
+_MosaicRow? _row(_Finding finding, {required ShotCache cache}) {
+  img.Image? decode(_Pixels? pixels) => pixels == null
+      ? null
+      : _fromRgba(pixels.rgba, pixels.width, pixels.height);
+
+  var pixels = _pixelsOf(finding, cache: cache);
+  var base = decode(pixels.base);
+  var head = decode(pixels.head);
   if (base == null && head == null) return null;
   var diff = finding.item?.pixels?.diff;
   // Only where both frames are the size the regions were measured in.
@@ -353,9 +407,14 @@ Uint8List _mosaic(List<_MosaicRow> rows) {
   for (var line in lines) {
     var x = _pad;
     for (var cell in line) {
+      var alike = cell.row.alike;
       img.drawString(
         canvas,
-        mosaicCaption(cell.row.state, cell.row.id, cell.width),
+        mosaicCaption(
+          alike == 0 ? cell.row.state : '${cell.row.state} (+$alike alike)',
+          cell.row.id,
+          cell.width,
+        ),
         font: _captionFont,
         x: x,
         y: y,
@@ -465,6 +524,8 @@ String _comment(
   required String? head,
   required List<_Finding> findings,
   required bool hasMosaic,
+  required int pictured,
+  required bool mosaicFull,
 }) {
   var counts = artifact.counts;
   var compared = counts.values.fold(0, (a, b) => a + b);
@@ -582,6 +643,26 @@ String _comment(
       var what = whatDiffers({for (var finding in findings) ...finding.unseen});
       buffer.writeln('$nothing$samePicture $have the same picture. $what\n');
     }
+    // What the branch did, before the pictures of where: one change shows up
+    // on every screen it touches.
+    var causes = sharedCauses(
+      rankComparedFindings(
+        previews: artifact.previews.items,
+        scenarios: artifact.scenarios?.items ?? const [],
+      ),
+    );
+    if (causes.isNotEmpty) {
+      buffer.writeln('**Shared changes**\n');
+      for (var cause in causes.take(_causesInComment)) {
+        buffer.writeln(
+          '- ${_markdown(cause.words)} (${cause.findings.length} of '
+          '${findings.length})',
+        );
+      }
+      var more = causes.length - _causesInComment;
+      if (more > 0) buffer.writeln('- and $more more');
+      buffer.writeln();
+    }
     if (hasMosaic) {
       // The image is the biggest thing in the comment, so it is also a door:
       // clicking it opens the page rather than the raw PNG.
@@ -591,7 +672,7 @@ String _comment(
     }
     // The summary line says the mosaic is a cap when it is one, which is the
     // whole job the old "…and N more" footnote was doing.
-    var shown = hasMosaic && different > mosaicRowCap
+    var shown = hasMosaic && mosaicFull && different > pictured
         ? '${findings.length} findings (the picture shows the first '
               '$mosaicRowCap that look different)'
         : '${findings.length} finding${findings.length == 1 ? '' : 's'}';
@@ -643,6 +724,16 @@ String _comment(
   );
   return buffer.toString();
 }
+
+/// The shared changes a comment lists before it counts the rest.
+const _causesInComment = 5;
+
+/// [text] as markdown shows it, letter for letter: a widget's name starts with
+/// an underscore as often as not.
+String _markdown(String text) => text.replaceAllMapped(
+  RegExp(r'[\\`*_\[\]<>|]'),
+  (match) => '\\${match[0]}',
+);
 
 /// A fragment segment, escaped for the page *and* for markdown:
 /// [Uri.encodeComponent] leaves `(` and `)` alone, and an unescaped `)` in a
