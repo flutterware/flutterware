@@ -25,6 +25,8 @@ The base is the one set in `tool/flutterware.dart`
 
 Entries whose code the branch didn't touch are skipped without being
 rendered, so a branch that changed no widget code finishes almost at once.
+A scenario only your branch has is replayed on your branch, so its screens are
+in the report.
 
 The result lands in an `index.json` (its path is printed last) and on the
 **Changes** screen of the studio, beside the diff. Each changed screen shows
