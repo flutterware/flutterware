@@ -747,6 +747,9 @@ class _NotReplayed extends StatelessWidget {
 
   final ScenarioComparison scenario;
 
+  static const _couldNotReplay =
+      'This new scenario could not be replayed, so there is no picture of it.';
+
   static const _notAboutTheBranch =
       'This says nothing about the branch: the scenario did not produce the '
       'same outcome twice on this machine.';
@@ -779,6 +782,12 @@ class _NotReplayed extends StatelessWidget {
         _ => 'Not replayed',
       },
       message: switch (state) {
+        // A new scenario is replayed for its pictures, so one with no steps
+        // either could not be, and says why.
+        ComparedState.added when scenario.headErrors.isNotEmpty => [
+          _couldNotReplay,
+          ...scenario.headErrors,
+        ].join('\n\n'),
         ComparedState.added =>
           'The base has no scenario by this name, so there is no run to '
               'compare this one against.',
