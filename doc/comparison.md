@@ -46,6 +46,10 @@ same, such as a new widget around an old one, is labelled `same picture` and
 folded under one line. A small change is drawn zoomed in, both in that list and
 in the comment's mosaic.
 
+Clicking a changed scenario in that list opens the step it pictures. On a step,
+**Next change** and **Previous change** (the double arrows) skip the steps that
+did not change.
+
 `--report` writes a `comment.md` and a `mosaic.png` of the screens that look
 different, with the exported page under `web/`. Both list the changes several
 findings share, such as one widget replaced by another in every screen. The

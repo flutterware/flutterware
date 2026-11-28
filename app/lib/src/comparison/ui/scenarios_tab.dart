@@ -233,6 +233,16 @@ class _ScenariosTabState extends State<ScenariosTab> {
     _treeTransform.value = Matrix4.identity();
   }
 
+  /// The steps "Next change" stops at: the ones whose change is in their
+  /// picture, and every changed step of a flow where none is.
+  List<ComparedItem> _changes(List<ComparedItem> steps) {
+    var split = splitItems(steps.where((s) => isComparedFinding(s.state)));
+    var changes = split.different.isEmpty ? split.samePicture : split.different;
+    // The split ranks them; walking goes in the flow's own order.
+    return [...changes]
+      ..sort((a, b) => steps.indexOf(a).compareTo(steps.indexOf(b)));
+  }
+
   void _select({String? scenario, String? step}) {
     var id = scenario ?? _scenario?.scenario;
     if (id == null) return;
@@ -255,6 +265,9 @@ class _ScenariosTabState extends State<ScenariosTab> {
     if (step != null && scenario != null) {
       var steps = scenario.items;
       var at = steps.indexOf(step);
+      var changes = _changes(steps);
+      var before = changes.lastWhereOrNull((s) => steps.indexOf(s) < at);
+      var after = changes.firstWhereOrNull((s) => steps.indexOf(s) > at);
       return StepPage(
         flow: scenario.scenario,
         position: (index: at, count: steps.length),
@@ -262,6 +275,10 @@ class _ScenariosTabState extends State<ScenariosTab> {
         onNext: at < steps.length - 1
             ? () => _select(step: steps[at + 1].id)
             : null,
+        onPreviousChange: before == null
+            ? null
+            : () => _select(step: before.id),
+        onNextChange: after == null ? null : () => _select(step: after.id),
         item: step,
         shots: _shots,
         mode: _mode,

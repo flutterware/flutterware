@@ -399,6 +399,20 @@ class _FindingRow extends StatelessWidget {
     _ => null,
   };
 
+  /// Where the row leads: for a flow that changed, the step its picture is
+  /// taken from, so the reader does not have to find the change themselves.
+  /// A new or removed flow opens whole, since every step of it is the change.
+  String get _destination {
+    var scenario = finding.scenario;
+    if (scenario == null ||
+        finding.state == ComparedState.added ||
+        finding.state == ComparedState.removed) {
+      return finding.id;
+    }
+    var step = scenarioFace(scenario);
+    return step == null ? finding.id : '${finding.id}/${step.id}';
+  }
+
   /// The branches only one run has, named: `new branch: a matcha`.
   List<String> get _branches => [
     for (var branch in finding.scenario?.branches ?? const <BranchDelta>[])
@@ -428,7 +442,7 @@ class _FindingRow extends StatelessWidget {
 
     return Tappable(
       key: findingRowKey(finding.id),
-      onTap: () => onOpen(_tab, finding.id),
+      onTap: () => onOpen(_tab, _destination),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: FwSpacing.xl,

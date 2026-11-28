@@ -282,6 +282,42 @@ void main() {
     ]);
   });
 
+  testWidgets('a flow row opens the step its picture comes from', (
+    tester,
+  ) async {
+    const frame = (
+      base: FrameRef(path: 'one.png', width: 4, height: 4),
+      head: FrameRef(path: 'two.png', width: 4, height: 4),
+    );
+    ScenarioComparison flow(String name, ComparedState state) =>
+        ScenarioComparison(
+          scenario: name,
+          state: state,
+          items: [
+            ComparedItem(id: 'Cart', state: ComparedState.same),
+            ComparedItem(id: 'Pay', state: state),
+          ],
+          branches: const [],
+          frames: const {'Cart': frame, 'Pay': frame},
+        );
+    await pump(
+      tester,
+      scenarios: [
+        flow('test/pay_test.dart#Pay', ComparedState.changed),
+        flow('test/tip_test.dart#Tip', ComparedState.added),
+      ],
+    );
+
+    await tester.tap(find.byKey(findingRowKey('test/pay_test.dart#Pay')));
+    await tester.tap(find.byKey(findingRowKey('test/tip_test.dart#Tip')));
+
+    // A new flow opens whole: every step of it is the change.
+    expect(opened, [
+      ('scenarios', 'test/pay_test.dart#Pay/Pay'),
+      ('scenarios', 'test/tip_test.dart#Tip'),
+    ]);
+  });
+
   testWidgets('a row that is neither same nor skipped is the only kind shown', (
     tester,
   ) async {
