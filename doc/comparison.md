@@ -56,6 +56,11 @@ On the previews and scenarios tabs, click a channel such as `pixels` to list
 only what changed there, and click it again to list everything. **Filter** hides
 a channel instead.
 
+When most of the rows share one change, a line above the list names it. **Hide
+same pictures** takes off the rows that have the same picture and show no other
+change, and lists them under **hidden by rules**. Rows whose picture changed
+stay. **Filter** brings the hidden ones back.
+
 `--report` writes a `comment.md` and a `mosaic.png` of the screens that look
 different, with the exported page under `web/`. Both list the changes several
 findings share, such as one widget replaced by another in every screen. The
