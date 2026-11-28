@@ -512,11 +512,75 @@ void main() {
     });
   });
 
+  test('findings with the same pictures are one cell, and say how many', () {
+    for (var key in ['a-base', 'b-base']) {
+      file(key, 40, width: 300, height: 650);
+    }
+    for (var key in ['a-head', 'b-head']) {
+      file(key, 200, width: 300, height: 650);
+    }
+    img.Image mosaicOf(List<String> names) {
+      var report = writePrReport(
+        artifact: ComparisonArtifact(
+          previews: previews([
+            for (var name in names)
+              ComparedItem(
+                id: 'demo/$name.dart#$name',
+                state: ComparedState.changed,
+                shots: (base: '$name-base', head: '$name-head'),
+              ),
+          ]),
+        ),
+        cache: cache,
+        against: 'master',
+        directory: p.join(temp.path, 'report${names.length}'),
+      );
+      return img.decodePng(File(report.mosaicPath!).readAsBytesSync())!;
+    }
+
+    var one = mosaicOf(['a']);
+    var two = mosaicOf(['a', 'b']);
+
+    expect(two.width, one.width);
+    expect(two.height, one.height);
+  });
+
+  test('a change several findings share is said in the comment', () {
+    var report = writePrReport(
+      artifact: ComparisonArtifact(
+        previews: previews([
+          for (var name in ['menu', 'cart'])
+            ComparedItem(
+              id: 'demo/$name.dart#$name',
+              state: ComparedState.changed,
+              tree: const TreeChannel(
+                TreeDiff([
+                  TreeDelta(
+                    kind: TreeDeltaKind.changed,
+                    path: 'App › Screen',
+                    property: 'wrapper',
+                    head: '_Frame',
+                  ),
+                ]),
+              ),
+            ),
+        ]),
+      ),
+      cache: cache,
+      against: 'master',
+      directory: p.join(temp.path, 'report'),
+    );
+
+    var comment = File(report.commentPath).readAsStringSync();
+    expect(comment, contains('**Shared changes**'));
+    expect(comment, contains(r'- \_Frame put around a widget (2 of 2)'));
+  });
+
   test('the folded summary says when the mosaic is a cap', () {
     var items = <ComparedItem>[];
     for (var index = 0; index < mosaicRowCap + 4; index++) {
-      file('base$index', 40);
-      file('head$index', 180);
+      file('base$index', index);
+      file('head$index', 180 + index);
       items.add(
         ComparedItem(
           id: 'demo/card$index.dart#card',
@@ -823,9 +887,10 @@ void main() {
         var wide = index == wideIndex;
         var width = wide ? 1280 : 300;
         var height = wide ? 800 : 650;
-        for (var key in ['base$index', 'head$index']) {
-          file(key, 180, width: width, height: height);
-        }
+        // Each its own picture: two findings with the same pictures are one
+        // cell.
+        file('base$index', index, width: width, height: height);
+        file('head$index', 200 + index, width: width, height: height);
         items.add(
           ComparedItem(
             id: 'demo/card$index.dart#card',
