@@ -113,7 +113,9 @@ void main() {
     expect(comment, contains('1 scenario not compared'));
     expect(
       comment,
-      contains('| `test/save.dart#Save` | The base failed once and passed '),
+      contains(
+        '| Save<br><sub>test/save.dart</sub> | The base failed once and passed ',
+      ),
     );
     expect(comment, contains(r'an error \| dialog.'));
     expect(report.mosaicPath, isNull);
@@ -219,7 +221,7 @@ void main() {
     var comment = File(report.commentPath).readAsStringSync();
     var row = comment
         .split('\n')
-        .firstWhere((line) => line.contains('a#b') && line.startsWith('|'));
+        .firstWhere((line) => line.contains('a%23b') && line.startsWith('|'));
 
     expect(row, contains('Error: not found …'));
     expect(row, isNot(contains('Widget a()')));
@@ -312,9 +314,9 @@ void main() {
     expect(
       comment,
       contains(
-        '| [`demo/card.dart#card`]'
-        '($viewerUrlPlaceholder#previews/demo%2Fcard.dart%23card) '
-        '| changed |',
+        '| [card]'
+        '($viewerUrlPlaceholder#previews/demo%2Fcard.dart%23card)'
+        '<br><sub>demo/card.dart</sub> | changed |',
       ),
     );
     expect(comment, contains('100.00% · 1 region'));
@@ -444,7 +446,12 @@ void main() {
           ),
         );
         // A screen that moved reads as one, whatever else it did, and leads.
-        expect(text, contains('demo%2Fcard.dart%23card) | changed |'));
+        expect(
+          text,
+          contains(
+            'demo%2Fcard.dart%23card)<br><sub>demo/card.dart</sub> | changed |',
+          ),
+        );
         expect(text, contains('| same picture · texts and events |'));
         expect(
           text.indexOf('demo%2Fcard.dart%23card'),
@@ -498,9 +505,18 @@ void main() {
       expect(text, contains('**1 changed · 1 same picture**'));
       expect(
         text,
-        contains('shop_test.dart%23Quiet) | same picture · events |'),
+        contains(
+          r'shop_test.dart%23Quiet)<br><sub>test/shop\_test.dart</sub> '
+          '| same picture · events |',
+        ),
       );
-      expect(text, contains('shop_test.dart%23Moved) | changed |'));
+      expect(
+        text,
+        contains(
+          r'shop_test.dart%23Moved)<br><sub>test/shop\_test.dart</sub> '
+          '| changed |',
+        ),
+      );
     });
 
     test('says nothing extra when every change is on screen', () {
@@ -870,9 +886,9 @@ void main() {
     expect(
       comment,
       contains(
-        '| [`test/shop.dart#Checkout`]'
-        '($viewerUrlPlaceholder#scenarios/test%2Fshop.dart%23Checkout) '
-        '| changed |',
+        '| [Checkout]'
+        '($viewerUrlPlaceholder#scenarios/test%2Fshop.dart%23Checkout)'
+        '<br><sub>test/shop.dart</sub> | changed |',
       ),
     );
     // And the Δ cell opens the very step that moved.
@@ -945,19 +961,60 @@ void main() {
 
   group('a mosaic caption', () {
     test('is left alone when it fits its cell', () {
-      expect(mosaicCaption('added', 'a.dart#b', 400), 'added  a.dart#b');
+      expect(mosaicCaption('added', 'Empty cart', 400), 'added  Empty cart');
     });
 
-    test('elides from the left, so the leaf survives', () {
-      const id =
-          'examples/src/assessment/list_card.dart#AssessmentListCardExample.new';
-      var caption = mosaicCaption('changed', id, 332);
+    test('cuts the name at its end, where the state and the start stay', () {
+      var caption = mosaicCaption(
+        'changed',
+        'Order a cold brew on a laptop, then pay for it at the counter',
+        200,
+      );
 
-      expect(mosaicTextWidth(caption), lessThanOrEqualTo(332));
-      // The state word says what happened and the tail says to what; it is
-      // the middle of a path that identifies nothing.
-      expect(caption, startsWith('changed  ...'));
-      expect(caption, endsWith('CardExample.new'));
+      expect(mosaicTextWidth(caption), lessThanOrEqualTo(200));
+      expect(caption, startsWith('changed  Order a cold'));
+      expect(caption, endsWith('...'));
     });
+
+    test('writes a name in the letters the font has', () {
+      expect(mosaicText('Écran d’accueil · thème'), "Ecran d'accueil - theme");
+      expect(mosaicText('Paid 🎉'), 'Paid ');
+      // Leaving letters out would leave half a name.
+      expect(mosaicText('Корзина'), isNull);
+    });
+  });
+
+  test('the comment names entries as the page does, and tells twins apart', () {
+    var report = writePrReport(
+      artifact: ComparisonArtifact(
+        previews: previews(const [
+          ComparedItem(
+            id: 'demo/shop.dart#shopCart',
+            label: '@cart | full',
+            state: ComparedState.added,
+          ),
+          ComparedItem(
+            id: 'demo/card.dart#card',
+            label: 'Card',
+            state: ComparedState.added,
+          ),
+          ComparedItem(
+            id: 'demo/card.dart#card#1',
+            label: 'Card',
+            state: ComparedState.added,
+          ),
+        ]),
+      ),
+      cache: cache,
+      against: 'master',
+      directory: p.join(temp.path, 'report'),
+    );
+    var comment = File(report.commentPath).readAsStringSync();
+
+    // Neither a column of the table nor a mention of whoever is `@cart`.
+    expect(comment, contains('[@\u200bcart \\| full]('));
+    expect(comment, contains('<br><sub>demo/shop.dart</sub>'));
+    expect(comment, contains('[Card (card)]('));
+    expect(comment, contains('[Card (card#1)]('));
   });
 }
