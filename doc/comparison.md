@@ -47,7 +47,7 @@ folded under one line. A small change is drawn zoomed in, both in that list and
 in the comment's mosaic.
 
 `--report` writes a `comment.md` and a `mosaic.png` of the screens that look
-different, with the exported page under `web/`. Both list the changes several
+different, `base` beside `head`, with the exported page under `web/`. Both list the changes several
 findings share, such as one widget replaced by another in every screen. The
 comment uses `__MOSAIC_URL__` and `__VIEWER_URL__` placeholders, for your
 workflow to replace once it has uploaded the files. A change that left the

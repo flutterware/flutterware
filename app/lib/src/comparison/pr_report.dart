@@ -149,6 +149,9 @@ const _rowHeight = 320;
 const _pad = 12;
 const _titleHeight = 28;
 
+/// The line that says which frame is which, under the caption.
+const _labelHeight = 20;
+
 /// Cells are laid out across before they are laid down, and this is how far
 /// across they go before wrapping.
 ///
@@ -390,7 +393,7 @@ Uint8List _mosaic(List<_MosaicRow> rows) {
     lineWidth += cell.width + _pad;
   }
 
-  var cellHeight = _titleHeight + _rowHeight;
+  var cellHeight = _titleHeight + _labelHeight + _rowHeight;
   var canvas = img.Image(
     // The widest line rather than [_mosaicMaxWidth]: an all-phone mosaic
     // should not be padded out to a width it does not use, and a lone cell
@@ -421,9 +424,24 @@ Uint8List _mosaic(List<_MosaicRow> rows) {
         color: img.ColorRgb8(40, 40, 40),
       );
       var frameX = x;
-      for (var frame in [cell.base, cell.head]) {
+      // Named, each over its own frame: a pair says nothing about which side
+      // is the branch, and a lone frame nothing about which side has it.
+      for (var (side, frame) in [('base', cell.base), ('head', cell.head)]) {
         if (frame == null) continue;
-        img.compositeImage(canvas, frame, dstX: frameX, dstY: y + _titleHeight);
+        img.drawString(
+          canvas,
+          side,
+          font: _captionFont,
+          x: frameX,
+          y: y + _titleHeight,
+          color: img.ColorRgb8(110, 110, 110),
+        );
+        img.compositeImage(
+          canvas,
+          frame,
+          dstX: frameX,
+          dstY: y + _titleHeight + _labelHeight,
+        );
         frameX += frame.width + _pad;
       }
       x += cell.width + _pad;
