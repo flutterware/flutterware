@@ -342,7 +342,16 @@ void main() {
 
     var mosaic = img.decodePng(File(report.mosaicPath!).readAsBytesSync())!;
     expect(mosaic.width, greaterThan(0));
-    expect(mosaic.height, greaterThan(0));
+
+    // `base` and `head` are written between the caption and the frames, one
+    // over each.
+    var written = [
+      for (var y = 40; y < 56; y++)
+        for (var x = 0; x < mosaic.width; x++)
+          if (mosaic.getPixel(x, y).r < 160) x,
+    ];
+    expect(written.where((x) => x < mosaic.width / 2), isNotEmpty);
+    expect(written.where((x) => x > mosaic.width / 2), isNotEmpty);
   });
 
   // To somebody skimming a pull request for visual changes, "1 changed" is a
