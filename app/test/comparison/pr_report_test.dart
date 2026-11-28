@@ -846,6 +846,8 @@ void main() {
     var comment = File(report.commentPath).readAsStringSync();
     expect(comment, contains('[step `Pay`]'));
     expect(comment, isNot(contains('[step `Cart`]')));
+    // One step is named, and the row says there are others.
+    expect(comment, contains('/Pay) and 1 more step |'));
   });
 
   test("a scenario's face in the mosaic is its worst step with frames", () {

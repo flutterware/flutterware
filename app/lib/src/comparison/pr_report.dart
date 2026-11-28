@@ -327,7 +327,13 @@ String _change(_Finding finding, List<ChangeCause> causes, String page) {
   if (finding.state == ComparedState.added) return 'only on this branch';
   if (finding.state == ComparedState.removed) return 'only on the base';
   if (finding.step case var step?) {
-    return '[step `$step`]($page/${_component(step)})';
+    var others = finding.source.scenario!.items
+        .where((item) => isComparedFinding(item.state) && item.id != step)
+        .length;
+    var link = '[step `$step`]($page/${_component(step)})';
+    return others == 0
+        ? link
+        : '$link and $others more step${others == 1 ? '' : 's'}';
   }
   if (finding.delta case var delta?) return _markdown(delta);
   var branches = finding.source.scenario?.branches.length ?? 0;
