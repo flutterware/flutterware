@@ -204,9 +204,14 @@ class _Names {
         mosaicText(name) ??
         mosaicText(finding.id.substring(finding.id.indexOf('#') + 1)) ??
         p.posix.basename(file);
-    return _named[name]! > 1 && file.isNotEmpty
-        ? '${p.posix.basename(file)}: $drawn'
-        : drawn;
+    if (_named[name]! > 1 && file.isNotEmpty) {
+      drawn = '${p.posix.basename(file)}: $drawn';
+    }
+    // A flow is a picture of one of its steps: which one, after its name.
+    var step = finding.tab == 'scenarios'
+        ? mosaicText(finding.item?.label ?? finding.item?.id ?? '')
+        : null;
+    return step == null || step.isEmpty ? drawn : '$drawn - $step';
   }
 }
 
