@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutterware/comparison_report.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutterware_app/src/comparison/causes.dart';
 import 'package:flutterware_app/src/comparison/comparison_controller.dart';
 import 'package:flutterware_app/src/comparison/last_run.dart';
 import 'package:flutterware_app/src/comparison/last_run_store.dart';
@@ -79,14 +80,14 @@ void main() {
     );
 
     expect(find.textContaining('finding'), findsNothing);
-    expect(find.textContaining('changed'), findsNothing);
+    expect(find.textContaining(RegExp(r'\d changed')), findsNothing);
   });
 
   // It read `system · flutter/textinput TextInput.setClient ·
   // data.arguments[1].autofill.uniqueIdentifier ⟨11⟩ in 11 steps` — three
   // identifiers and two numbers that were the same number, telling a reader
   // nothing to conclude.
-  testWidgets('one repeated shape is a sentence, not a pile of ids', (
+  testWidgets('one shared change is a sentence, not a pile of ids', (
     tester,
   ) async {
     await pump(
@@ -101,17 +102,19 @@ void main() {
       ),
     );
 
-    expect(find.textContaining('same change in all 3'), findsOne);
-    // The values are what let a reader see it is a hash and decide it is
-    // noise; the field alone cannot be judged.
-    expect(find.textContaining('EditableText-11'), findsOne);
+    expect(
+      find.textContaining(
+        'same change in all 3 steps: analytics form_autofill: '
+        'autofill.uniqueIdentifier changed',
+      ),
+      findsOne,
+    );
     // Trimmed to the half anybody could name: the plumbing in front of it is
     // a wire path, not a field.
     expect(find.textContaining('data.arguments'), findsNothing);
-    expect(find.textContaining('autofill.uniqueIdentifier'), findsOne);
   });
 
-  testWidgets('a shape only some findings wear is a proportion', (
+  testWidgets('a change only some findings share is a proportion', (
     tester,
   ) async {
     await pump(
@@ -130,13 +133,48 @@ void main() {
       ),
     );
 
-    expect(find.textContaining('same change in 2 of 3'), findsOne);
+    expect(find.textContaining('same change in 2 of 3 steps'), findsOne);
   });
 
-  // The line answers *is this one thing or many*. A shape covering two
+  // Both rows have another change, so both stay listed after the hide.
+  testWidgets('a hidden change is not offered a second time', (tester) async {
+    ComparedItem step(String id) => ComparedItem.of(
+      id: id,
+      baseTexts: const ['Buy'],
+      headTexts: const ['Pay'],
+      headEvents: [
+        {'channel': 'analytics', 'title': 'opened $id'},
+      ],
+    );
+    var findings = [step('a'), step('b')];
+    var hidden = sharedCauses([
+      for (var item in findings)
+        ComparedFinding(
+          id: item.id,
+          half: ComparedHalfKind.previews,
+          state: item.state,
+          preview: item,
+        ),
+    ]);
+    await pump(tester, ComparisonVerdict(findings: findings, unit: 'entry'));
+    expect(find.textContaining(hidden.single.words), findsOne);
+
+    await pump(
+      tester,
+      ComparisonVerdict(
+        findings: findings,
+        unit: 'entry',
+        hiddenCauses: hidden,
+        onToggleCause: (_) {},
+      ),
+    );
+    expect(find.textContaining('same change in'), findsNothing);
+  });
+
+  // The line answers *is this one thing or many*. A change covering two
   // findings in five answers "many", and printing it puts the biggest
   // minority cluster where a reader looks for the story.
-  testWidgets('a shape that is not most of them is not the story', (
+  testWidgets('a change that is not most of them is not the story', (
     tester,
   ) async {
     await pump(
@@ -148,7 +186,7 @@ void main() {
           for (var i = 0; i < 3; i++)
             ComparedItem.of(
               id: 'text$i',
-              baseTexts: const ['Save'],
+              baseTexts: ['Save $i'],
               headTexts: ['Pay $i'],
             ),
         ],

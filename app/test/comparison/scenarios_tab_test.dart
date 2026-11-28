@@ -267,6 +267,69 @@ void main() {
     expect(picked, isEmpty);
   });
 
+  testWidgets('next change walks over the steps that did not change', (
+    tester,
+  ) async {
+    var picked = <String>[];
+    ComparedItem moved(String id) => ComparedItem.of(
+      id: id,
+      pixels: const PixelDiff(
+        width: 40,
+        height: 30,
+        changedPixels: 300,
+        comparedPixels: 1200,
+        sizeChanged: false,
+        clusters: [DiffRect(x: 0, y: 0, width: 10, height: 10, pixels: 300)],
+      ),
+    );
+    ComparedItem logged(String id) => ComparedItem.of(
+      id: id,
+      headEvents: [
+        {'channel': 'analytics', 'title': 'opened'},
+      ],
+    );
+    const flow = 'test/cart_test.dart#Checkout';
+    Future<void> at(String step, List<ComparedItem> items) => pump(
+      tester,
+      [
+        ScenarioComparison(
+          scenario: flow,
+          state: ComparedState.changed,
+          items: items,
+          branches: const [],
+        ),
+      ],
+      selected: '$flow/$step',
+      onSelect: picked.add,
+    );
+    var items = [
+      moved('Cart'),
+      const ComparedItem(id: 'Tip', state: ComparedState.same),
+      logged('Pay'),
+      moved('Done'),
+    ];
+
+    await at('Cart', items);
+    await tester.tap(find.byKey(stepPreviousChangeKey), warnIfMissed: false);
+    expect(picked, isEmpty, reason: 'no change before the first');
+    await tester.tap(find.byKey(stepNextChangeKey));
+    // `Pay` only logged something, and a step that looks different is left.
+    expect(picked, ['$flow/Done']);
+
+    picked.clear();
+    await at('Tip', items);
+    await tester.tap(find.byKey(stepPreviousChangeKey));
+    await tester.tap(find.byKey(stepNextChangeKey));
+    expect(picked, ['$flow/Cart', '$flow/Done']);
+
+    // Where no step looks different, every changed one is a stop.
+    picked.clear();
+    await at('Tip', [logged('Cart'), items[1], logged('Pay')]);
+    await tester.tap(find.byKey(stepPreviousChangeKey));
+    await tester.tap(find.byKey(stepNextChangeKey));
+    expect(picked, ['$flow/Cart', '$flow/Pay']);
+  });
+
   // `tap "Next"` three times is three steps under one label, and the walk
   // goes through the id: *Next* on the second one used to name the first
   // step to carry that label and open it, and the one after sent it back — on

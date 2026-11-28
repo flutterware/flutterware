@@ -261,6 +261,24 @@ void main() {
   // The detail — the five-mode stage, the merged flow — already lives in the
   // halves, and a third copy of either is the drift this codebase keeps paying
   // for. So a row is a door rather than a page.
+  testWidgets('a new flow names its steps without calling them changed', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      scenarios: [
+        const ScenarioComparison(
+          scenario: 'test/tip_test.dart#Tip',
+          state: ComparedState.added,
+          items: [ComparedItem(id: 'Cart', state: ComparedState.added)],
+          branches: [],
+        ),
+      ],
+    );
+
+    expect(find.text('steps: Cart'), findsOneWidget);
+  });
+
   testWidgets('a row hands itself to the half that owns it', (tester) async {
     await pump(
       tester,
@@ -279,6 +297,42 @@ void main() {
     expect(opened, [
       ('previews', 'demo/card.dart#card'),
       ('scenarios', 'test/pay_test.dart#Pay'),
+    ]);
+  });
+
+  testWidgets('a flow row opens the step its picture comes from', (
+    tester,
+  ) async {
+    const frame = (
+      base: FrameRef(path: 'one.png', width: 4, height: 4),
+      head: FrameRef(path: 'two.png', width: 4, height: 4),
+    );
+    ScenarioComparison flow(String name, ComparedState state) =>
+        ScenarioComparison(
+          scenario: name,
+          state: state,
+          items: [
+            ComparedItem(id: 'Cart', state: ComparedState.same),
+            ComparedItem(id: 'Pay', state: state),
+          ],
+          branches: const [],
+          frames: const {'Cart': frame, 'Pay': frame},
+        );
+    await pump(
+      tester,
+      scenarios: [
+        flow('test/pay_test.dart#Pay', ComparedState.changed),
+        flow('test/tip_test.dart#Tip', ComparedState.added),
+      ],
+    );
+
+    await tester.tap(find.byKey(findingRowKey('test/pay_test.dart#Pay')));
+    await tester.tap(find.byKey(findingRowKey('test/tip_test.dart#Tip')));
+
+    // A new flow opens whole: every step of it is the change.
+    expect(opened, [
+      ('scenarios', 'test/pay_test.dart#Pay/Pay'),
+      ('scenarios', 'test/tip_test.dart#Tip'),
     ]);
   });
 
@@ -641,6 +695,7 @@ void main() {
 
   test('past three steps, the rest are counted', () {
     expect(changedAt(['a']), 'changed at a');
+    expect(changedAt(['a', 'b'], lead: 'steps:'), 'steps: a, b');
     expect(
       changedAt(['a', 'b', 'c', 'd', 'e']),
       'changed at a, b, c and 2 other steps',

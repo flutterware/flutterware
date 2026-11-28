@@ -399,6 +399,20 @@ class _FindingRow extends StatelessWidget {
     _ => null,
   };
 
+  /// Where the row leads: for a flow that changed, the step its picture is
+  /// taken from, so the reader does not have to find the change themselves.
+  /// A new or removed flow opens whole, since every step of it is the change.
+  String get _destination {
+    var scenario = finding.scenario;
+    if (scenario == null ||
+        finding.state == ComparedState.added ||
+        finding.state == ComparedState.removed) {
+      return finding.id;
+    }
+    var step = scenarioFace(scenario);
+    return step == null ? finding.id : '${finding.id}/${step.id}';
+  }
+
   /// The branches only one run has, named: `new branch: a matcha`.
   List<String> get _branches => [
     for (var branch in finding.scenario?.branches ?? const <BranchDelta>[])
@@ -428,7 +442,7 @@ class _FindingRow extends StatelessWidget {
 
     return Tappable(
       key: findingRowKey(finding.id),
-      onTap: () => onOpen(_tab, finding.id),
+      onTap: () => onOpen(_tab, _destination),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: FwSpacing.xl,
@@ -483,7 +497,10 @@ class _FindingRow extends StatelessWidget {
                   if (changedSteps.isNotEmpty) ...[
                     const Gap(FwSpacing.xs),
                     Text(
-                      changedAt(changedSteps),
+                      // Nothing in a new flow changed: these are its steps.
+                      finding.state == ComparedState.added
+                          ? changedAt(changedSteps, lead: 'steps:')
+                          : changedAt(changedSteps),
                       style: context.type.caption.copyWith(color: colors.ink2),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -524,13 +541,13 @@ class _FindingRow extends StatelessWidget {
 
 /// `changed at Menu, Order placed` — the first three, then how many more.
 @visibleForTesting
-String changedAt(List<String> steps) {
+String changedAt(List<String> steps, {String lead = 'changed at'}) {
   const shown = 3;
   var named = steps.take(shown).join(', ');
   var more = steps.length - shown;
   return more > 0
-      ? 'changed at $named and ${counted(more, 'other step')}'
-      : 'changed at $named';
+      ? '$lead $named and ${counted(more, 'other step')}'
+      : '$lead $named';
 }
 
 /// Base beside head — the mosaic's cell, in the page, with the change boxed.

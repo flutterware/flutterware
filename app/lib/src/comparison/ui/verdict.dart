@@ -5,9 +5,9 @@ import '../../ui/popover.dart';
 import '../../ui/popover_menu.dart';
 import '../../ui/tappable.dart';
 import '../../ui/theme.dart';
+import '../causes.dart';
 import '../comparison_controller.dart';
 import '../rules.dart';
-import 'channel_lines.dart';
 
 /// What *kind* of change this branch made, above both panes.
 ///
@@ -36,6 +36,12 @@ class ComparisonVerdict extends StatelessWidget {
     this.newCount,
     this.rules = const [],
     this.onToggle,
+    this.only,
+    this.onOnly,
+    this.screens,
+    this.screenUnit,
+    this.hiddenCauses = const [],
+    this.onToggleCause,
   });
 
   /// The things whose channels are counted. For the scenario half these are
@@ -65,18 +71,35 @@ class ComparisonVerdict extends StatelessWidget {
   /// not.
   final ValueChanged<ComparisonRule>? onToggle;
 
+  /// The channel the list is narrowed to, whose chip is drawn picked.
+  final String? only;
+
+  /// Narrows the list to a channel, or widens it again when it already is.
+  /// Null with [onToggle] null too draws the chips as labels.
+  final ValueChanged<String>? onOnly;
+
+  /// The rows the list shows, which the shared change is counted over: a
+  /// change that rides five steps of one flow is in one flow. Null reads each
+  /// of [findings] as a row.
+  final List<ComparedFinding>? screens;
+
+  /// What one of [screens] is called, singular. Null is [unit].
+  final String? screenUnit;
+
+  /// The shared changes this reader has hidden.
+  final List<ChangeCause> hiddenCauses;
+
+  /// Hides a shared change, or shows it again.
+  final ValueChanged<ChangeCause>? onToggleCause;
+
   /// The verdict of one [ComparisonHalf], built the same wherever the half is
-  /// drawn — the panel and the exported page both wire [onToggle] to the
-  /// half's own rules.
+  /// drawn — the panel and the exported page alike.
   ///
   /// The scenario half's findings are its **steps**, not its flows: a flow's
   /// verdict is a roll-up of the steps inside it, and the channels live on the
   /// steps. Counting flows would say `7 findings` and then be unable to name a
   /// single channel.
-  static ComparisonVerdict ofHalf(
-    ComparisonHalf half, {
-    ValueChanged<ComparisonRule>? onToggle,
-  }) {
+  static ComparisonVerdict ofHalf(ComparisonHalf half) {
     var findings = switch (half.kind) {
       ComparisonHalfKind.previews => [
         for (var row in half.rows)
@@ -91,7 +114,37 @@ class ComparisonVerdict extends StatelessWidget {
     return ComparisonVerdict(
       findings: findings,
       rules: half.rules,
-      onToggle: onToggle,
+      onToggle: half.toggleRule,
+      only: half.only,
+      onOnly: half.toggleOnly,
+      hiddenCauses: half.hiddenCauses,
+      onToggleCause: half.toggleCause,
+      screens: switch (half.kind) {
+        ComparisonHalfKind.previews => [
+          for (var row in half.rows)
+            if (row.state.isFinding)
+              ComparedFinding(
+                id: row.id,
+                half: ComparedHalfKind.previews,
+                state: row.state,
+                preview: row,
+              ),
+        ],
+        ComparisonHalfKind.scenarios => [
+          for (var scenario in half.scenarios)
+            if (scenario.state.isFinding)
+              ComparedFinding(
+                id: scenario.scenario,
+                half: ComparedHalfKind.scenarios,
+                state: scenario.state,
+                scenario: scenario,
+              ),
+        ],
+      },
+      screenUnit: switch (half.kind) {
+        ComparisonHalfKind.previews => 'entry',
+        ComparisonHalfKind.scenarios => 'flow',
+      },
       unit: switch (half.kind) {
         ComparisonHalfKind.previews => 'entry',
         ComparisonHalfKind.scenarios => 'step',
@@ -167,11 +220,10 @@ class ComparisonVerdict extends StatelessWidget {
     var fired = <String, int>{};
     var total = <String, int>{};
     var hidden = 0;
-    var visible = <List<ChannelDelta>>[];
-    for (var deltas in perFinding) {
+    for (var (index, deltas) in perFinding.indexed) {
+      var covered = causesHide(hiddenCauses, findings[index]);
       var seen = <String>{};
       var seenAll = <String>{};
-      var mine = <ChannelDelta>[];
       // The signal is what decides `hidden` — system chatter can neither make
       // a finding nor keep one visible, so it is left out of both sides of
       // the ledger, the same arithmetic `RuleSet.hidesAll` runs.
@@ -185,42 +237,51 @@ class ComparisonVerdict extends StatelessWidget {
           if (!system) signalHidden++;
           continue;
         }
-        mine.add(delta);
         seen.addAll(_facetsOf(delta));
       }
-      visible.add(mine);
       for (var key in seenAll) {
         total[key] = (total[key] ?? 0) + 1;
       }
-      for (var key in seen) {
-        fired[key] = (fired[key] ?? 0) + 1;
+      // The chips count what the list shows.
+      if (!covered) {
+        for (var key in seen) {
+          fired[key] = (fired[key] ?? 0) + 1;
+        }
       }
       // A finding with no deltas at all is never hidden: `added` and `broke`
       // say something no channel does, and a rule about channels has no
       // opinion about them.
-      if (signal > 0 && signal == signalHidden) hidden++;
+      if (covered || (signal > 0 && signal == signalHidden)) hidden++;
     }
 
     var quiet = [
       for (var channel in _channels)
         if (!total.containsKey(channel)) channel,
     ];
-    // Pixels are excluded from the fold on purpose. A pixel delta has no
-    // subject and no field — its property is the word `changed` — so every
-    // one of them groups together and the row comes out claiming *the same
-    // field moved in 6 of 6 entries · changed*, which is nonsense wearing a
-    // number. The percentage on each row is what says how much moved.
-    // System is excluded for the opposite reason: it folds *too* well — a
-    // router's `pageKey` rides every step, and the story line would lead
-    // with the one change that is never the story.
-    var shapes = foldChannelDeltas([
-      for (var deltas in visible)
-        [
-          for (var delta in deltas)
-            if (delta.channel != 'pixels' && !_isSystem(delta)) delta,
-        ],
-    ]);
-    if (total.isEmpty) return const SizedBox.shrink();
+    // What the list still shows, and the change most of it shares.
+    var listed = [
+      for (var screen
+          in screens ??
+              [
+                for (var item in findings)
+                  ComparedFinding(
+                    id: item.id,
+                    half: ComparedHalfKind.previews,
+                    state: item.state,
+                    preview: item,
+                  ),
+              ])
+        if (!_dropped(screen, set)) screen,
+    ];
+    // A flow stays listed for its other changes, and still wears the one
+    // already hidden: offered again, its Hide would show it.
+    var shared = sharedCauses(listed)
+        .where(
+          (cause) => !hiddenCauses.any((held) => held.words == cause.words),
+        )
+        .firstOrNull;
+    var inForce = rules.length + hiddenCauses.length;
+    if (total.isEmpty && only == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         FwSpacing.xl,
@@ -231,7 +292,8 @@ class ComparisonVerdict extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // The four channels report; the knobs live in the Filter popover.
+          // The four channels report, and a tap narrows the list to one.
+          // Hiding lives in the Filter popover.
           // Subchannels used to sit here as sibling chips — ten equal-weight
           // pills, a hierarchy drawn as a list — and the row was unreadable.
           Row(
@@ -247,18 +309,20 @@ class ComparisonVerdict extends StatelessWidget {
                   runSpacing: FwSpacing.xs,
                   children: [
                     for (var channel in _channels)
-                      if (total[channel] case var count?)
+                      // A narrowed channel keeps its chip even once nothing
+                      // is left on it: it is the way back to the whole list.
+                      if (total.containsKey(channel) || only == channel)
                         _ChannelCount(
                           label: channel,
                           count: fired[channel] ?? 0,
-                          hiddenCount: count,
+                          hiddenCount: total[channel] ?? 0,
                           unit: unit,
                           excluded: set.has('channel', channel),
-                          onToggle: onToggle == null
-                              ? null
-                              : () => onToggle!(
-                                  ComparisonRule.on('channel', channel),
-                                ),
+                          picked: only == channel,
+                          onTap: _chipTap(
+                            channel,
+                            excluded: set.has('channel', channel),
+                          ),
                         ),
                     if (newCount case var count? when count > 0)
                       Tooltip(
@@ -278,6 +342,8 @@ class ComparisonVerdict extends StatelessWidget {
                 const Gap(FwSpacing.sm),
                 _FilterButton(
                   rules: rules,
+                  hiddenCauses: hiddenCauses,
+                  onToggleCause: onToggleCause,
                   totals: total,
                   set: set,
                   unit: unit,
@@ -290,7 +356,7 @@ class ComparisonVerdict extends StatelessWidget {
             const Gap(FwSpacing.xs),
             Text(
               '${plural(hidden, unit)} hidden by '
-              '${plural(rules.length, 'rule')}',
+              '${plural(inForce, 'rule')}',
               style: context.type.caption.copyWith(color: colors.amber),
             ),
           ],
@@ -303,30 +369,61 @@ class ComparisonVerdict extends StatelessWidget {
               style: context.type.caption.copyWith(color: colors.mut),
             ),
           ],
-          // Only when one shape accounts for **most** of them. The line
-          // answers *is this one thing or many*, so a shape covering two
-          // findings in fifty answers "many" — and printing `2 of 50 are the
-          // same change` puts the biggest minority cluster where a reader
-          // looks for the story. Below a majority the honest summary is
-          // silence: the chips said how much there is, and the list is where
-          // a set of unrelated findings gets read.
-          if (shapes.firstOrNull case var shape?
-              when shape.items * 2 > findings.length && shape.repeated) ...[
+          // Only when one change is in **most** of what is listed. The line
+          // answers *is this one thing or many*, so a change in two rows of
+          // fifty answers "many" — and printing it puts the biggest minority
+          // cluster where a reader looks for the story. Below a majority the
+          // honest summary is silence: the chips said how much there is, and
+          // the list is where a set of unrelated findings gets read.
+          if (shared != null && shared.findings.length * 2 > listed.length) ...[
             const Gap(FwSpacing.xs),
-            _Shape(
-              shape,
-              of: findings.length,
-              // Hiding the majority shape is the single biggest lever a
-              // reviewer has, and the fold has already aimed it: one click,
-              // the rule pins exactly the facets the shape groups on.
-              onHide: onToggle == null
+            _SharedChange(
+              shared,
+              of: listed.length,
+              unit: screenUnit ?? unit,
+              // No button that would leave every row where it is.
+              onHide:
+                  onToggleCause == null ||
+                      !listed.any(
+                        (screen) =>
+                            _changed(screen)
+                                .any((item) => causesHide([shared], item)),
+                      )
                   ? null
-                  : () => onToggle!(shapeRule(shape.delta)),
+                  : () => onToggleCause!(shared),
             ),
           ],
         ],
       ),
     );
+  }
+
+  /// What [screen] changed: the entry, or the flow's changed steps.
+  static List<ComparedItem> _changed(ComparedFinding screen) => [
+    ?screen.preview,
+    for (var step in screen.scenario?.items ?? const <ComparedItem>[])
+      if (step.state.isFinding) step,
+  ];
+
+  /// Whether the list drops [screen]: each of its changed items is hidden.
+  bool _dropped(ComparedFinding screen, RuleSet set) {
+    var items = _changed(screen);
+    return items.isNotEmpty &&
+        items.every(
+          (item) => set.hidesAll(item) || causesHide(hiddenCauses, item),
+        );
+  }
+
+  /// A hidden channel's chip brings it back; any other narrows the list.
+  VoidCallback? _chipTap(String channel, {required bool excluded}) {
+    if (excluded) {
+      var toggle = onToggle;
+      return toggle == null
+          ? null
+          : () => toggle(ComparisonRule.on('channel', channel));
+    }
+    var narrow = onOnly;
+    return narrow == null ? null : () => narrow(channel);
   }
 
   /// `pixels, tree or texts` — the last join is a word, because this is read
@@ -348,11 +445,6 @@ String plural(int count, String unit) {
   return '$count $word';
 }
 
-/// What the comparison is mostly made of, when it is mostly made of one thing.
-///
-/// Drawn only when the top shape actually repeats: on a branch whose findings
-/// are all different, this line would be one finding pretending to be a
-/// summary.
 /// Whether these are many problems or one problem many times.
 ///
 /// The only question on this strip the chips cannot answer. `events · 11
@@ -362,69 +454,46 @@ String plural(int count, String unit) {
 /// out they were all the same thing, which is the skim-past-the-list failure
 /// the whole strip exists to prevent.
 ///
-/// **The values are shown, and they are the point.** `EditableText-1046586511
-/// → EditableText-` reads as *a hash* at a glance, and reading it as a hash is
-/// what lets a reader decide this is noise and exclude it. The field alone
-/// cannot be judged, which is why the earlier drawing of this line — three
-/// identifiers and a count — told nobody anything.
-class _Shape extends StatelessWidget {
-  const _Shape(this.row, {required this.of, this.onHide});
+/// The words are the findings list's own for a shared change, so the two
+/// places name one change one way.
+class _SharedChange extends StatelessWidget {
+  const _SharedChange(
+    this.cause, {
+    required this.of,
+    required this.unit,
+    this.onHide,
+  });
 
-  final FoldedDelta row;
+  final ChangeCause cause;
 
-  /// Hides the shape from the list — the whole point of naming it.
-  final VoidCallback? onHide;
-
-  /// How many findings there are in total — the denominator that turns a
-  /// count into a proportion. *All of them* and *4 of 11* are different
-  /// situations and a bare count says neither.
+  /// How many rows are listed — the denominator that turns a count into a
+  /// proportion. *All of them* and *4 of 11* are different situations and a
+  /// bare count says neither.
   final int of;
+
+  final String unit;
+
+  /// Takes off the list the rows that look the same and only have this change.
+  final VoidCallback? onHide;
 
   @override
   Widget build(BuildContext context) {
     var colors = context.colors;
-    var delta = row.delta;
-    // `all 11` and `8 of 11` are the two readings, and they are different
-    // news: the first says there is one thing here, the second says there is
-    // one thing *and a few others*, which is the reason to keep reading.
-    var how = row.items >= of ? 'all $of' : '${row.items} of $of';
+    var count = cause.findings.length;
+    // `all 11 flows` and `8 of 11 flows` are different news: the first says
+    // there is one thing here, the second says there is one thing *and a few
+    // others*, which is the reason to keep reading.
+    var how = count >= of
+        ? 'all ${plural(of, unit)}'
+        : '$count of ${plural(of, unit)}';
     var line = Text.rich(
       TextSpan(
         children: [
           TextSpan(text: 'same change in $how: '),
           TextSpan(
-            // A delta with no values — a node or an event that came or went —
-            // is named by its subject: `added` alone says nothing, and the
-            // subject is the only other thing all its occurrences share.
-            text: delta.base == null && delta.subject != null
-                ? '${_shortSubject(delta.subject!)} ${delta.property}'
-                : shortProperty(delta.property ?? ''),
-            style: TextStyle(color: colors.mut, fontWeight: FontWeight.w600),
+            text: cause.words,
+            style: TextStyle(color: colors.ink, fontWeight: FontWeight.w600),
           ),
-          // The values wear the diff's own tints, the same recipe as the
-          // delta rows below — the summary and the detail must not speak two
-          // languages about one fact.
-          if (delta.base case var base?) ...[
-            const TextSpan(text: '  '),
-            TextSpan(
-              text: ' ${_short(base)} ',
-              style: TextStyle(
-                color: colors.ink,
-                backgroundColor: colors.red.withValues(alpha: 0.12),
-              ),
-            ),
-            TextSpan(
-              text: ' → ',
-              style: TextStyle(color: colors.mut2),
-            ),
-            TextSpan(
-              text: ' ${_short(delta.head ?? '')} ',
-              style: TextStyle(
-                color: colors.ink,
-                backgroundColor: colors.grn.withValues(alpha: 0.12),
-              ),
-            ),
-          ],
         ],
       ),
       style: context.type.caption.copyWith(color: colors.mut),
@@ -438,27 +507,12 @@ class _Shape extends StatelessWidget {
         Tappable(
           onTap: onHide,
           child: Text(
-            'Hide',
+            'Hide same pictures',
             style: context.type.caption.copyWith(color: colors.accentDark),
           ),
         ),
       ],
     );
-  }
-
-  /// One value, short enough to sit on a summary line. What is being judged
-  /// here is the *shape* of the value — that it looks like a hash — and forty
-  /// characters is more than enough to see that.
-  static String _short(String value) =>
-      value.length <= 40 ? value : '${value.substring(0, 39)}…';
-
-  /// A subject trimmed the way a tree path is: its last two ` › ` names.
-  static String _shortSubject(String subject) {
-    var parts = subject.split(' › ');
-    if (parts.length > 2) {
-      return parts.sublist(parts.length - 2).join(' › ');
-    }
-    return _short(subject);
   }
 }
 
@@ -471,6 +525,8 @@ class _Shape extends StatelessWidget {
 class _FilterButton extends StatelessWidget {
   const _FilterButton({
     required this.rules,
+    required this.hiddenCauses,
+    required this.onToggleCause,
     required this.totals,
     required this.set,
     required this.unit,
@@ -478,6 +534,8 @@ class _FilterButton extends StatelessWidget {
   });
 
   final List<ComparisonRule> rules;
+  final List<ChangeCause> hiddenCauses;
+  final ValueChanged<ChangeCause>? onToggleCause;
 
   /// Findings per channel (`pixels`) and per event subchannel
   /// (`events/system`), ignoring every rule — an excluded row keeps the count
@@ -490,6 +548,7 @@ class _FilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     var colors = context.colors;
+    var inForce = rules.length + hiddenCauses.length;
     return Popover(
       align: PopoverAlign.end,
       anchor: (context, controller) => Tappable(
@@ -501,14 +560,12 @@ class _FilterButton extends StatelessWidget {
             vertical: 2,
           ),
           decoration: BoxDecoration(
-            color: controller.isOpen || rules.isNotEmpty
-                ? colors.accentSoft
-                : null,
+            color: controller.isOpen || inForce > 0 ? colors.accentSoft : null,
             border: Border.all(color: colors.line),
             borderRadius: BorderRadius.circular(context.radii.radius),
           ),
           child: Text(
-            rules.isEmpty ? 'Filter' : 'Filter · ${rules.length}',
+            inForce == 0 ? 'Filter' : 'Filter · $inForce',
             style: context.type.caption.copyWith(color: colors.ink),
           ),
         ),
@@ -521,13 +578,19 @@ class _FilterButton extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (rules.isNotEmpty) ...[
+                if (inForce > 0) ...[
                   Text(
                     'HIDING',
                     style: context.type.micro.copyWith(color: colors.mut),
                   ),
                   const Gap(FwSpacing.xs),
-                  for (var rule in rules) _RuleRow(rule, onRemove: onToggle),
+                  for (var rule in rules)
+                    _RuleRow(rule.label, onRemove: () => onToggle(rule)),
+                  for (var cause in hiddenCauses)
+                    _RuleRow(
+                      cause.words,
+                      onRemove: () => onToggleCause?.call(cause),
+                    ),
                   const Gap(FwSpacing.md),
                 ],
                 Text(
@@ -595,10 +658,10 @@ class _FilterButton extends StatelessWidget {
 
 /// One rule in force: what it hides, and the way out.
 class _RuleRow extends StatelessWidget {
-  const _RuleRow(this.rule, {required this.onRemove});
+  const _RuleRow(this.label, {required this.onRemove});
 
-  final ComparisonRule rule;
-  final ValueChanged<ComparisonRule> onRemove;
+  final String label;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -611,7 +674,7 @@ class _RuleRow extends StatelessWidget {
           const Gap(FwSpacing.sm),
           Expanded(
             child: Text(
-              rule.label,
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: context.type.caption.copyWith(color: colors.ink2),
@@ -619,7 +682,7 @@ class _RuleRow extends StatelessWidget {
           ),
           const Gap(FwSpacing.sm),
           Tappable(
-            onTap: () => onRemove(rule),
+            onTap: onRemove,
             child: Icon(Icons.close, size: 13, color: colors.mut),
           ),
         ],
@@ -686,9 +749,9 @@ class _FacetRow extends StatelessWidget {
   }
 }
 
-/// A channel or subchannel, its count, and whether it is being looked at.
+/// A channel, its count, and whether it is being looked at.
 ///
-/// An excluded chip is struck through and keeps the count it is **hiding**,
+/// A picked chip is the one the list is narrowed to. An excluded chip is struck through and keeps the count it is **hiding**,
 /// not the zero it is showing: *"Off recedes rather than disappears — the
 /// count is still the reason a reader would turn it back on."*
 class _ChannelCount extends StatelessWidget {
@@ -698,7 +761,8 @@ class _ChannelCount extends StatelessWidget {
     required this.hiddenCount,
     required this.unit,
     required this.excluded,
-    this.onToggle,
+    required this.picked,
+    this.onTap,
   });
 
   final String label;
@@ -711,7 +775,8 @@ class _ChannelCount extends StatelessWidget {
 
   final String unit;
   final bool excluded;
-  final VoidCallback? onToggle;
+  final bool picked;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -728,9 +793,13 @@ class _ChannelCount extends StatelessWidget {
         vertical: 2,
       ),
       decoration: BoxDecoration(
-        color: excluded ? colors.panel2 : null,
+        color: picked
+            ? colors.accentSoft
+            : excluded
+            ? colors.panel2
+            : null,
         borderRadius: BorderRadius.circular(context.radii.radius),
-        border: Border.all(color: colors.line),
+        border: Border.all(color: picked ? colors.accentDark : colors.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -746,18 +815,22 @@ class _ChannelCount extends StatelessWidget {
               decoration: excluded ? TextDecoration.lineThrough : null,
             ),
           ),
-          if (excluded) ...[
+          if (excluded || picked) ...[
             const Gap(FwSpacing.xs),
             Icon(Icons.close, size: 11, color: colors.mut),
           ],
         ],
       ),
     );
-    if (onToggle == null) return chip;
+    if (onTap == null) return chip;
     return Tooltip(
-      message: excluded ? 'Show $label again' : 'Stop showing $label',
+      message: excluded
+          ? 'Show $label again'
+          : picked
+          ? 'Show every change'
+          : 'Show only $label changes',
       waitDuration: const Duration(milliseconds: 400),
-      child: Tappable(onTap: onToggle, child: chip),
+      child: Tappable(onTap: onTap, child: chip),
     );
   }
 }
