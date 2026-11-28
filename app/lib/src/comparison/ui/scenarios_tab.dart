@@ -107,6 +107,29 @@ bool _noneWithheld(ComparedState state) => false;
   );
 }
 
+/// Whether the list lists [scenario], once narrowed to one channel: one of its
+/// changed steps has to say something there.
+bool _inNarrowing(ComparisonHalf half, ScenarioComparison scenario) {
+  var channel = half.only;
+  if (channel == null) return true;
+  var rules = RuleSet(half.rules);
+  return scenario.items.any(
+    (step) => step.state.isFinding && rules.showsOn(channel, step),
+  );
+}
+
+/// Whether [half] drops [scenario]: every changed step inside it is hidden,
+/// since a flow has no channels of its own.
+bool _allHidden(ComparisonHalf half, ScenarioComparison scenario) {
+  var any = false;
+  for (var step in scenario.items) {
+    if (!step.state.isFinding) continue;
+    any = true;
+    if (!half.hides(step)) return false;
+  }
+  return any;
+}
+
 class _ScenariosTabState extends State<ScenariosTab> {
   late final _shots = ShotPair(widget.store);
   // The default answers both first questions at once: side by side shows what
@@ -197,7 +220,14 @@ class _ScenariosTabState extends State<ScenariosTab> {
       // The first one the list draws, so this opens on a flow a reader can see
       // something in whenever there is one.
       orElse: () {
-        var split = splitScenarios(scenarios.where((s) => s.state.isFinding));
+        var split = splitScenarios(
+          scenarios.where(
+            (s) =>
+                s.state.isFinding &&
+                !_allHidden(widget.half, s) &&
+                _inNarrowing(widget.half, s),
+          ),
+        );
         return split.different.firstOrNull ??
             split.samePicture.firstOrNull ??
             scenarios.first;
@@ -233,6 +263,16 @@ class _ScenariosTabState extends State<ScenariosTab> {
     _treeTransform.value = Matrix4.identity();
   }
 
+  /// The steps "Next change" stops at: the ones whose change is in their
+  /// picture, and every changed step of a flow where none is.
+  List<ComparedItem> _changes(List<ComparedItem> steps) {
+    var split = splitItems(steps.where((s) => isComparedFinding(s.state)));
+    var changes = split.different.isEmpty ? split.samePicture : split.different;
+    // The split ranks them; walking goes in the flow's own order.
+    return [...changes]
+      ..sort((a, b) => steps.indexOf(a).compareTo(steps.indexOf(b)));
+  }
+
   void _select({String? scenario, String? step}) {
     var id = scenario ?? _scenario?.scenario;
     if (id == null) return;
@@ -255,6 +295,9 @@ class _ScenariosTabState extends State<ScenariosTab> {
     if (step != null && scenario != null) {
       var steps = scenario.items;
       var at = steps.indexOf(step);
+      var changes = _changes(steps);
+      var before = changes.lastWhereOrNull((s) => steps.indexOf(s) < at);
+      var after = changes.firstWhereOrNull((s) => steps.indexOf(s) > at);
       return StepPage(
         flow: scenario.scenario,
         position: (index: at, count: steps.length),
@@ -262,6 +305,10 @@ class _ScenariosTabState extends State<ScenariosTab> {
         onNext: at < steps.length - 1
             ? () => _select(step: steps[at + 1].id)
             : null,
+        onPreviousChange: before == null
+            ? null
+            : () => _select(step: before.id),
+        onNextChange: after == null ? null : () => _select(step: after.id),
         item: step,
         shots: _shots,
         mode: _mode,
@@ -393,39 +440,28 @@ class _Index extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var rules = RuleSet(half.rules);
-    // A flow is hidden when every finding *step* inside it is, since a flow
-    // has no channels of its own — its verdict is a roll-up of the steps.
-    bool allHidden(ScenarioComparison s) {
-      var any = false;
-      for (var step in s.items) {
-        if (!step.state.isFinding) continue;
-        any = true;
-        if (!rules.hidesAll(step)) return false;
-      }
-      return any;
-    }
-
+    bool matches(ScenarioComparison s) =>
+        filter.matches(s.scenario) && _inNarrowing(half, s);
     var findings = [
       for (var s in half.scenarios)
-        if (s.state.isFinding && !allHidden(s) && filter.matches(s.scenario)) s,
+        if (s.state.isFinding && !_allHidden(half, s) && matches(s)) s,
     ];
     var hidden = [
       for (var s in half.scenarios)
-        if (s.state.isFinding && allHidden(s) && filter.matches(s.scenario)) s,
+        if (s.state.isFinding && _allHidden(half, s) && matches(s)) s,
     ];
     // Not findings, and not quiet either: listed whatever the scope, since
     // each is a scenario whose output depended on the machine that ran it.
     var unsure = [
       for (var s in half.scenarios)
-        if (!s.compared && filter.matches(s.scenario)) s,
+        if (!s.compared && matches(s)) s,
     ];
     var quiet = [
       for (var s in half.scenarios)
         if (filter.scope == IndexScope.all &&
             !s.state.isFinding &&
             s.compared &&
-            filter.matches(s.scenario))
+            matches(s))
           s,
     ];
     var pending = [
@@ -456,7 +492,9 @@ class _Index extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(FwSpacing.xl),
             child: Text(
-              filter.query.isEmpty ? 'No changes' : 'No matches',
+              filter.query.isEmpty && half.only == null
+                  ? 'No changes'
+                  : 'No matches',
               style: context.type.body.copyWith(color: context.colors.mut),
             ),
           ),
@@ -709,6 +747,9 @@ class _NotReplayed extends StatelessWidget {
 
   final ScenarioComparison scenario;
 
+  static const _couldNotReplay =
+      'This new scenario could not be replayed, so there is no picture of it.';
+
   static const _notAboutTheBranch =
       'This says nothing about the branch: the scenario did not produce the '
       'same outcome twice on this machine.';
@@ -741,6 +782,12 @@ class _NotReplayed extends StatelessWidget {
         _ => 'Not replayed',
       },
       message: switch (state) {
+        // A new scenario is replayed for its pictures, so one with no steps
+        // either could not be, and says why.
+        ComparedState.added when scenario.headErrors.isNotEmpty => [
+          _couldNotReplay,
+          ...scenario.headErrors,
+        ].join('\n\n'),
         ComparedState.added =>
           'The base has no scenario by this name, so there is no run to '
               'compare this one against.',

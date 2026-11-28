@@ -8,6 +8,7 @@ import 'artifact.dart';
 import 'host_facts.dart';
 import 'cancel.dart';
 import 'last_run.dart';
+import 'causes.dart';
 import 'rules.dart';
 import 'runner.dart';
 import 'shot_cache.dart';
@@ -126,6 +127,42 @@ class ComparisonHalf extends ChangeNotifier {
     } else {
       rules.add(rule);
     }
+    // A list narrowed to a channel that is now hidden would be empty.
+    if (only case var channel? when RuleSet(rules).has('channel', channel)) {
+      only = null;
+    }
+    notifyListeners();
+  }
+
+  /// The shared changes this reader has hidden, where the picture is the same
+  /// — see [causesHide]. Session-scoped like [rules].
+  final hiddenCauses = <ChangeCause>[];
+
+  /// Hides the shared change, or shows the one with its words again.
+  void toggleCause(ChangeCause cause) {
+    var held = hiddenCauses.indexWhere((other) => other.words == cause.words);
+    if (held >= 0) {
+      hiddenCauses.removeAt(held);
+    } else {
+      hiddenCauses.add(cause);
+    }
+    notifyListeners();
+  }
+
+  /// Whether a list drops [item]: every channel it moved on is hidden, or it
+  /// looks the same and every change it names is.
+  bool hides(ComparedItem item) =>
+      RuleSet(rules).hidesAll(item) || causesHide(hiddenCauses, item);
+
+  /// The one channel the list is narrowed to, or null to list every change.
+  ///
+  /// Session-scoped like [rules].
+  String? only;
+
+  /// Narrows the list to [channel], or lists every change again when it
+  /// already is.
+  void toggleOnly(String channel) {
+    only = only == channel ? null : channel;
     notifyListeners();
   }
 

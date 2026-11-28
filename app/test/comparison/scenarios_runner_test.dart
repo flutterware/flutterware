@@ -91,21 +91,25 @@ void main() {
       expect(plan.total, 2);
     });
 
-    test('a scenario one side has is settled without a replay', () async {
-      source.onBase = ['test/gone.dart#Gone'];
-      source.onHead = ['test/new.dart#Fresh'];
+    test(
+      'a removed scenario is settled, a new one is only on this side',
+      () async {
+        source.onBase = ['test/gone.dart#Gone'];
+        source.onHead = ['test/new.dart#Fresh'];
 
-      var plan = await runnerFor(
-        base: checkout('base', {'test/gone.dart': '1'}),
-        head: checkout('head', {'test/new.dart': '1'}),
-      ).plan();
+        var plan = await runnerFor(
+          base: checkout('base', {'test/gone.dart': '1'}),
+          head: checkout('head', {'test/new.dart': '1'}),
+        ).plan();
 
-      expect(plan.toRun, isEmpty);
-      expect(plan.settled.map((s) => '${s.scenario}:${s.state.name}'), [
-        'test/new.dart#Fresh:added',
-        'test/gone.dart#Gone:removed',
-      ]);
-    });
+        expect(plan.toRun, isEmpty);
+        expect(plan.newOnHead.keys, ['test/new.dart#Fresh']);
+        expect(plan.settled.map((s) => '${s.scenario}:${s.state.name}'), [
+          'test/gone.dart#Gone:removed',
+        ]);
+        expect(plan.total, 2);
+      },
+    );
 
     test('only the named scenarios are looked at', () async {
       source.declared = ['test/shop.dart#Checkout', 'test/cart.dart#Cart'];
@@ -506,7 +510,7 @@ void main() {
       ).plan();
 
       expect(plan.toRun, ['test/shop.dart#Checkout']);
-      expect(plan.settled.single.state, ComparedState.added);
+      expect(plan.newOnHead.keys, ['test/late.dart#Generated']);
     });
 
     test('a scan that cannot promise the whole set is not used', () async {
@@ -536,6 +540,60 @@ void main() {
       ).plan();
 
       expect(source.listed, 2);
+    });
+  });
+
+  group('a new scenario', () {
+    const fresh = 'test/new.dart#Fresh';
+
+    Future<ScenarioResults> run() async {
+      source.onBase = const [];
+      source.onHead = [fresh];
+      source.writesFrames = true;
+      return runnerFor(
+        base: checkout('base', {}),
+        head: checkout('head', {'test/new.dart': '1'}),
+      ).run(outDir: p.join(root.path, 'out'));
+    }
+
+    test(
+      'is replayed on this side alone, and its steps are pictured',
+      () async {
+        var results = await run();
+
+        expect(source.replayed, ['$fresh:head']);
+        var scenario = results.items.single;
+        expect(scenario.state, ComparedState.added);
+        var step = scenario.items.single;
+        expect((step.label, step.state), ('Open', ComparedState.added));
+        expect(scenario.frames[step.id]!.base, isNull);
+        expect(scenario.frames[step.id]!.head, isNotNull);
+        expect(results.replays, 1);
+      },
+    );
+
+    test('is not replayed again while its inputs stand', () async {
+      await run();
+      source.replayed.clear();
+
+      var results = await run();
+
+      expect(source.replayed, isEmpty);
+      expect(results.items.single.items, hasLength(1));
+    });
+
+    test('that cannot be believed has no picture and says why', () async {
+      source.flaky['$fresh:head'] = 1;
+
+      var results = await run();
+
+      var scenario = results.items.single;
+      expect(scenario.state, ComparedState.added);
+      expect(scenario.items, isEmpty);
+      expect(
+        scenario.headErrors.single,
+        contains('passed when replayed again'),
+      );
     });
   });
 
@@ -598,7 +656,7 @@ void main() {
     });
 
     test('rows arrive as they are decided, not all at the end', () async {
-      source.declared = ['test/a.dart#A'];
+      source.onBase = ['test/a.dart#A', 'test/gone.dart#Gone'];
       source.onHead = ['test/a.dart#A', 'test/new.dart#Fresh'];
       var seen = <String>[];
 
@@ -612,7 +670,13 @@ void main() {
         onScenario: (s) => seen.add(s.scenario),
       ).run(outDir: root.path);
 
-      expect(seen, ['test/new.dart#Fresh', 'test/a.dart#A']);
+      // What needs no replay first, what is compared next, and what is only
+      // pictured last.
+      expect(seen, [
+        'test/gone.dart#Gone',
+        'test/a.dart#A',
+        'test/new.dart#Fresh',
+      ]);
     });
 
     test('the results rank worst first and count what ran', () async {

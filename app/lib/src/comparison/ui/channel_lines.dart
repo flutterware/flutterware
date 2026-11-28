@@ -6,6 +6,7 @@ import '../../ui/menu.dart';
 import '../../ui/popover.dart';
 import '../../ui/tappable.dart';
 import '../../ui/theme.dart';
+import '../property_name.dart';
 import '../rules.dart';
 
 /// What moved, on every channel that had something to say.
@@ -459,17 +460,4 @@ Color channelColor(BuildContext context, String channel) {
     AppChannel.system => colors.mut3,
     _ => colors.mut,
   };
-}
-
-/// A field path trimmed to its last two segments.
-///
-/// The same rule the verdict strip uses, in one place rather than two: the
-/// strip was saying `autofill.uniqueIdentifier` while the line under it said
-/// `data.arguments[1].autofill.uniqueIdentifier`, which is one fact wearing
-/// two names on one screen. The first half of that path is wire plumbing.
-String shortProperty(String property) {
-  var parts = property.split('.');
-  return parts.length <= 2
-      ? property
-      : parts.sublist(parts.length - 2).join('.');
 }
