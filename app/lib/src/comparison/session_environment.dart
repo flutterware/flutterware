@@ -311,7 +311,7 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
                   // This package's ids only — see `runPreviews`.
                   total += plan.total;
                   onPlan(total, [
-                    for (var id in plan.toRun)
+                    for (var id in [...plan.toRun, ...plan.newOnHead.keys])
                       qualify ? comparedIdIn(package, id) : id,
                   ]);
                 },
