@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 
 import 'artifact.dart';
 import 'causes.dart';
+import 'entry_name.dart';
 import 'finding_face.dart';
 import 'shot_cache.dart';
 
@@ -34,7 +35,7 @@ class PrReport {
 class _MosaicRow {
   _MosaicRow({
     required this.state,
-    required this.id,
+    required this.name,
     required this.base,
     required this.head,
     this.clusters = const [],
@@ -50,8 +51,8 @@ class _MosaicRow {
   /// The caption's first half, which always survives — the state.
   final String state;
 
-  /// The caption's second half, elided from the left when it will not fit.
-  final String id;
+  /// The caption's second half, cut at the end when it will not fit.
+  final String name;
 
   final img.Image? base;
   final img.Image? head;
@@ -82,6 +83,7 @@ PrReport writePrReport({
   Directory(directory).createSync(recursive: true);
 
   var findings = _findings(artifact);
+  var names = _Names(findings);
   var rows = <_MosaicRow>[];
   var pictured = <String, _MosaicRow>{};
   // How far past the cap to look for more of the same: reading every frame of
@@ -97,7 +99,8 @@ PrReport writePrReport({
       continue;
     }
     if (rows.length == mosaicRowCap) continue;
-    if (_row(finding, cache: cache) case var row?) {
+    if (_row(finding, name: names.caption(finding), cache: cache)
+        case var row?) {
       rows.add(pictured[picture] = row);
     }
   }
@@ -120,6 +123,7 @@ PrReport writePrReport({
       against: against,
       head: head,
       findings: findings,
+      names: names,
       hasMosaic: mosaicPath != null,
       pictured: rows.fold(0, (sum, row) => sum + 1 + row.alike),
       mosaicFull: rows.length == mosaicRowCap,
@@ -168,10 +172,54 @@ const _elision = '...';
 
 final _captionFont = img.arial14;
 
+/// What the comment calls each finding: its name, and what it takes to tell it
+/// from another one of the same name.
+class _Names {
+  _Names(List<_Finding> findings) {
+    for (var finding in findings) {
+      var (:name, :file) = comparedName(finding.id, label: finding.label);
+      _named.update(name, (count) => count + 1, ifAbsent: () => 1);
+      _filed.update('$file\n$name', (count) => count + 1, ifAbsent: () => 1);
+    }
+  }
+
+  final _named = <String, int>{};
+  final _filed = <String, int>{};
+
+  /// The table's first column: the name linked to [url], the file under it.
+  String cell(_Finding finding, String url) {
+    var (:name, :file) = comparedName(finding.id, label: finding.label);
+    // Two of one name in one file: the id's own tail is what tells them apart.
+    if (_filed['$file\n$name']! > 1) {
+      name = '$name (${finding.id.substring(finding.id.indexOf('#') + 1)})';
+    }
+    var link = '[${_markdown(name)}]($url)';
+    return file.isEmpty ? link : '$link<br><sub>${_markdown(file)}</sub>';
+  }
+
+  /// The mosaic's: one line, in the letters its font has.
+  String caption(_Finding finding) {
+    var (:name, :file) = comparedName(finding.id, label: finding.label);
+    var drawn =
+        mosaicText(name) ??
+        mosaicText(finding.id.substring(finding.id.indexOf('#') + 1)) ??
+        p.posix.basename(file);
+    if (_named[name]! > 1 && file.isNotEmpty) {
+      drawn = '${p.posix.basename(file)}: $drawn';
+    }
+    // A flow is a picture of one of its steps: which one, after its name.
+    var step = finding.tab == 'scenarios'
+        ? mosaicText(finding.item?.label ?? finding.item?.id ?? '')
+        : null;
+    return step == null || step.isEmpty ? drawn : '$drawn - $step';
+  }
+}
+
 /// One finding, whichever half it came from.
 class _Finding {
   const _Finding({
     required this.id,
+    this.label,
     required this.tab,
     required this.state,
     this.delta,
@@ -181,6 +229,9 @@ class _Finding {
   });
 
   final String id;
+
+  /// What the comparison recorded it as being called, for a preview.
+  final String? label;
 
   /// The exported page's tab this finding lives on — the first segment of the
   /// fragment its table row links to.
@@ -226,6 +277,7 @@ List<_Finding> _findings(ComparisonArtifact artifact) {
       if (finding.preview case var item?)
         _Finding(
           id: finding.id,
+          label: item.label,
           tab: 'previews',
           state: finding.state,
           delta: _delta(item),
@@ -322,7 +374,11 @@ String? _pictureKey(_Finding finding, {required ShotCache cache}) {
   return '${finding.state.name} ${side(base)} ${side(head)}';
 }
 
-_MosaicRow? _row(_Finding finding, {required ShotCache cache}) {
+_MosaicRow? _row(
+  _Finding finding, {
+  required String name,
+  required ShotCache cache,
+}) {
   img.Image? decode(_Pixels? pixels) => pixels == null
       ? null
       : _fromRgba(pixels.rgba, pixels.width, pixels.height);
@@ -342,7 +398,7 @@ _MosaicRow? _row(_Finding finding, {required ShotCache cache}) {
   }
   return _MosaicRow(
     state: crop == null ? finding.state.name : '${finding.state.name}, zoomed',
-    id: finding.id,
+    name: name,
     base: base,
     head: head,
     clusters: diff?.clusters ?? const [],
@@ -415,7 +471,7 @@ Uint8List _mosaic(List<_MosaicRow> rows) {
         canvas,
         mosaicCaption(
           alike == 0 ? cell.row.state : '${cell.row.state} (+$alike alike)',
-          cell.row.id,
+          cell.row.name,
           cell.width,
         ),
         font: _captionFont,
@@ -496,29 +552,116 @@ _MosaicCell _scale(_MosaicRow row) {
 /// A cell's caption, sized to the cell rather than to the frames under it.
 ///
 /// Drawn unmeasured it ran off the right edge of the canvas and was simply
-/// clipped, which cost the leaf and the symbol — the half that says *which*
-/// entry this is. So the id is elided from the **left** and the state, a
-/// word or two, always survives: `changed  ...card.dart#TaskCardExample.new`.
+/// clipped. So the state, a word or two, always survives, and the name is cut
+/// at its end: `changed  Order a cold br...`.
 @visibleForTesting
-String mosaicCaption(String state, String id, int width) {
+String mosaicCaption(String state, String name, int width) {
   var prefix = '$state  ';
-  return '$prefix${_elideLeft(id, width - mosaicTextWidth(prefix))}';
+  return '$prefix${_elide(name, width - mosaicTextWidth(prefix))}';
 }
 
-String _elideLeft(String text, int width) {
+String _elide(String text, int width) {
   if (mosaicTextWidth(text) <= width) return text;
   var budget = width - mosaicTextWidth(_elision);
   var taken = 0;
   var kept = 0;
-  for (var index = text.length - 1; index >= 0; index--) {
+  for (var index = 0; index < text.length; index++) {
     var advance =
         _captionFont.characters[text.codeUnitAt(index)]?.xAdvance ?? 0;
     if (taken + advance > budget) break;
     taken += advance;
     kept++;
   }
-  return '$_elision${text.substring(text.length - kept)}';
+  return '${text.substring(0, kept).trimRight()}$_elision';
 }
+
+/// [text] in the letters [_captionFont] has, or null when it holds letters the
+/// font has no stand-in for, where leaving them out would leave half a name.
+///
+/// The font is ASCII and little else, and `img.drawString` skips what it has
+/// no glyph for: an `Écran` was drawn `cran`.
+@visibleForTesting
+String? mosaicText(String text) {
+  var drawn = StringBuffer();
+  for (var rune in text.runes) {
+    if (_captionFont.characters.containsKey(rune)) {
+      drawn.writeCharCode(rune);
+      continue;
+    }
+    if (_standIns[String.fromCharCode(rune)] case var plain?) {
+      drawn.write(plain);
+      continue;
+    }
+    if (_isLetter(rune)) return null;
+  }
+  return drawn.toString();
+}
+
+/// Whether leaving [rune] out loses part of a word: the alphabets and the
+/// scripts, but not punctuation, symbols, emoji or combining accents.
+bool _isLetter(int rune) =>
+    (rune >= 0xc0 && rune < 0x300) ||
+    (rune >= 0x370 && rune < 0x2000) ||
+    (rune >= 0x3040 && rune < 0xd800) ||
+    (rune >= 0xf900 && rune < 0xfb00) ||
+    rune >= 0x20000;
+
+/// What to draw for a character the font lacks.
+final _standIns = () {
+  const accented = {
+    'a': 'àáâãäåāăą',
+    'c': 'çćĉċč',
+    'd': 'ďđ',
+    'e': 'èéêëēĕėęě',
+    'g': 'ĝğġģ',
+    'h': 'ĥħ',
+    'i': 'ìíîïĩīĭį',
+    'j': 'ĵ',
+    'k': 'ķ',
+    'l': 'ĺļľŀł',
+    'n': 'ñńņň',
+    'o': 'òóôõöøōŏő',
+    'r': 'ŕŗř',
+    's': 'śŝşš',
+    't': 'ţťŧ',
+    'u': 'ùúûüũūŭůűų',
+    'w': 'ŵ',
+    'y': 'ýÿŷ',
+    'z': 'źżž',
+  };
+  return {
+    for (var MapEntry(key: plain, value: letters) in accented.entries)
+      for (var rune in letters.runes) ...{
+        String.fromCharCode(rune): plain,
+        String.fromCharCode(rune).toUpperCase(): plain.toUpperCase(),
+      },
+    'ß': 'ss',
+    'æ': 'ae',
+    'Æ': 'AE',
+    'œ': 'oe',
+    'Œ': 'OE',
+    '\u00a0': ' ',
+    '·': '-',
+    '•': '-',
+    '–': '-',
+    '—': '-',
+    '›': '-',
+    '→': '-',
+    '~': '-',
+    '…': '...',
+    '‘': "'",
+    '’': "'",
+    '`': "'",
+    '“': '"',
+    '”': '"',
+    '«': '"',
+    '»': '"',
+    '<': '(',
+    '>': ')',
+    r'\': '/',
+    '×': 'x',
+  };
+}();
 
 /// What [img.drawString] will measure this at — the same rule it uses, down to
 /// dropping a character the font has no glyph for.
@@ -541,6 +684,7 @@ String _comment(
   required String against,
   required String? head,
   required List<_Finding> findings,
+  required _Names names,
   required bool hasMosaic,
   required int pictured,
   required bool mosaicFull,
@@ -609,8 +753,10 @@ String _comment(
       ..writeln('| scenario | why |')
       ..writeln('|---|---|');
     for (var scenario in notCompared.take(commentRowCap)) {
-      var why = scenario.inconclusive!.replaceAll('|', r'\|');
-      buffer.writeln('| `${scenario.scenario}` | $why |');
+      var why = _quiet(scenario.inconclusive!.replaceAll('|', r'\|'));
+      var (:name, :file) = comparedName(scenario.scenario);
+      var where = file.isEmpty ? '' : '<br><sub>${_markdown(file)}</sub>';
+      buffer.writeln('| ${_markdown(name)}$where | $why |');
     }
     if (count > commentRowCap) {
       buffer.writeln(
@@ -703,9 +849,10 @@ String _comment(
       // scenario's Δ opens the very step that moved. The fragment grammar is
       // the viewer's own — `<tab>/<selection>`, escapes spelled out so an
       // id's `#` neither ends the URL nor breaks the markdown.
-      var entry =
-          '[`${finding.id}`]'
-          '($viewerUrlPlaceholder#${finding.tab}/${_component(finding.id)})';
+      var entry = names.cell(
+        finding,
+        '$viewerUrlPlaceholder#${finding.tab}/${_component(finding.id)}',
+      );
       var delta = finding.delta ?? '';
       if (finding.tab == 'scenarios' &&
           finding.item != null &&
@@ -748,10 +895,13 @@ const _causesInComment = 5;
 
 /// [text] as markdown shows it, letter for letter: a widget's name starts with
 /// an underscore as often as not.
-String _markdown(String text) => text.replaceAllMapped(
-  RegExp(r'[\\`*_\[\]<>|]'),
-  (match) => '\\${match[0]}',
+String _markdown(String text) => _quiet(
+  text.replaceAllMapped(RegExp(r'[\\`*_\[\]<>|]'), (match) => '\\${match[0]}'),
 );
+
+/// [text] without a mention in it: an `@` from an app's own words would
+/// notify whoever has that name on GitHub.
+String _quiet(String text) => text.replaceAll('@', '@\u200b');
 
 /// A fragment segment, escaped for the page *and* for markdown:
 /// [Uri.encodeComponent] leaves `(` and `)` alone, and an unescaped `)` in a
