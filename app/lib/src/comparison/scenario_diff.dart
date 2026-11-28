@@ -471,6 +471,43 @@ ScenarioComparison compareScenarioReplays({
   headMs: head.ms,
 );
 
+/// A scenario only this branch declares: every step its replay took, each with
+/// the picture it drew. There is nothing to compare them with, so each one is
+/// `added`.
+ScenarioComparison newScenarioComparison(String scenario, ScenarioReplay head) {
+  var steps = [for (var shot in head.steps) shot.step];
+  // Aligned with itself: every pair matched, and each under the path its
+  // `split`s give it. Aligned with nothing, a whole branch would fold into one
+  // row with no picture in it.
+  var alignment = ScenarioAlignment.of(base: steps, head: steps);
+  var shots = {for (var shot in head.steps) shot.step.index: shot};
+  var ids = StepIds();
+  var items = <ComparedItem>[];
+  var frames = <String, ({FrameRef? base, FrameRef? head})>{};
+  for (var pair in alignment.pairs) {
+    var shot = shots[pair.head!.index]!;
+    var id = ids.claim(pair.path);
+    frames[id] = (base: null, head: shot.frame);
+    items.add(
+      ComparedItem(
+        id: id,
+        state: ComparedState.added,
+        label: pair.head!.label,
+        note: shot.failure,
+      ),
+    );
+  }
+  return ScenarioComparison(
+    scenario: scenario,
+    items: items,
+    branches: const [],
+    state: ComparedState.added,
+    frames: frames,
+    headErrors: head.failures,
+    headMs: head.ms,
+  );
+}
+
 /// Compares two runs of one scenario.
 ///
 /// Pass and fail outrank every pixel. A scenario that stopped completing

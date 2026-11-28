@@ -330,7 +330,10 @@ class _FindingRow extends StatelessWidget {
                   if (changedSteps.isNotEmpty) ...[
                     const Gap(FwSpacing.xs),
                     Text(
-                      changedAt(changedSteps),
+                      // Nothing in a new flow changed: these are its steps.
+                      finding.state == ComparedState.added
+                          ? changedAt(changedSteps, lead: 'steps:')
+                          : changedAt(changedSteps),
                       style: context.type.caption.copyWith(color: colors.ink2),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -371,13 +374,13 @@ class _FindingRow extends StatelessWidget {
 
 /// `changed at Menu, Order placed` — the first three, then how many more.
 @visibleForTesting
-String changedAt(List<String> steps) {
+String changedAt(List<String> steps, {String lead = 'changed at'}) {
   const shown = 3;
   var named = steps.take(shown).join(', ');
   var more = steps.length - shown;
   return more > 0
-      ? 'changed at $named and ${counted(more, 'other step')}'
-      : 'changed at $named';
+      ? '$lead $named and ${counted(more, 'other step')}'
+      : '$lead $named';
 }
 
 /// Base beside head — the mosaic's cell, in the page, with the change boxed.

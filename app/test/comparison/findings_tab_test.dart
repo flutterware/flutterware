@@ -175,6 +175,24 @@ void main() {
   // The detail — the five-mode stage, the merged flow — already lives in the
   // halves, and a third copy of either is the drift this codebase keeps paying
   // for. So a row is a door rather than a page.
+  testWidgets('a new flow names its steps without calling them changed', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      scenarios: [
+        const ScenarioComparison(
+          scenario: 'test/tip_test.dart#Tip',
+          state: ComparedState.added,
+          items: [ComparedItem(id: 'Cart', state: ComparedState.added)],
+          branches: [],
+        ),
+      ],
+    );
+
+    expect(find.text('steps: Cart'), findsOneWidget);
+  });
+
   testWidgets('a row hands itself to the half that owns it', (tester) async {
     await pump(
       tester,
@@ -543,6 +561,7 @@ void main() {
 
   test('past three steps, the rest are counted', () {
     expect(changedAt(['a']), 'changed at a');
+    expect(changedAt(['a', 'b'], lead: 'steps:'), 'steps: a, b');
     expect(
       changedAt(['a', 'b', 'c', 'd', 'e']),
       'changed at a, b, c and 2 other steps',
