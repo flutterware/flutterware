@@ -1,5 +1,8 @@
 import 'package:flutterware/comparison_report.dart';
 
+import 'finding_face.dart';
+import 'property_name.dart';
+
 /// One change a branch made, and the findings it shows up in.
 ///
 /// A finding is a screen as a reader counts it: a preview entry, or a flow. One
@@ -7,13 +10,28 @@ import 'package:flutterware/comparison_report.dart';
 /// screen there is — and listed finding by finding a reader has to open them to
 /// learn they are one thing.
 class ChangeCause {
-  const ChangeCause({required this.words, required this.findings});
+  const ChangeCause._(this.words, this.findings, this._facts);
 
   /// The change in plain words: `Badge added`, `“Buy” changed to “Pay”`.
   final String words;
 
   /// The findings it shows up in, as [causeFindingKey] names them.
   final Set<String> findings;
+
+  final Set<_Fact> _facts;
+}
+
+/// Whether hiding [causes] takes [item] off a list: it looks the same, and
+/// they name everything it says changed.
+///
+/// A picture that changed stays listed, since a cause names what the records
+/// say and a picture can move for more than that. So does an item with no
+/// change to name, such as one only this branch has.
+bool causesHide(Iterable<ChangeCause> causes, ComparedItem item) {
+  if (causes.isEmpty || !hasSamePicture(item)) return false;
+  var facts = _factsOf(item);
+  return facts.isNotEmpty &&
+      facts.every((fact) => causes.any((cause) => cause._facts.contains(fact)));
 }
 
 /// A finding's name across both halves.
@@ -50,7 +68,7 @@ List<ChangeCause> sharedCauses(Iterable<ComparedFinding> findings) {
   });
   return [
     for (var cause in causes)
-      ChangeCause(words: cause.words, findings: cause.findings),
+      ChangeCause._(cause.words, cause.findings, cause.facts),
   ];
 }
 
@@ -188,7 +206,12 @@ Iterable<_Fact> _factsOf(ComparedItem item) {
   return facts;
 }
 
-typedef _Cause = ({String words, Set<String> findings, int rank});
+typedef _Cause = ({
+  String words,
+  Set<String> findings,
+  Set<_Fact> facts,
+  int rank,
+});
 
 /// [seen] with the two halves of one change put together.
 ///
@@ -227,7 +250,12 @@ List<_Cause> _joined(Map<_Fact, Set<String>> seen) {
         ? '${_short(took.first.base)} replaced by ${_short(name)}'
         : '${_short(name)} in place of ${_short(took.first.base)} and '
               '${took.length - 1} more';
-    causes.add((words: words, findings: findings, rank: 0));
+    causes.add((
+      words: words,
+      findings: findings,
+      facts: facts.toSet(),
+      rank: 0,
+    ));
   }
 
   for (var fact in widest) {
@@ -252,6 +280,7 @@ List<_Cause> _joined(Map<_Fact, Set<String>> seen) {
     causes.add((
       words: '${_quoted(fact.base)} changed to ${_quoted(twins.single.head)}',
       findings: seen[fact]!,
+      facts: {fact, twins.single},
       rank: 1,
     ));
   }
@@ -266,13 +295,21 @@ List<_Cause> _joined(Map<_Fact, Set<String>> seen) {
       'text+' => ('${_quoted(fact.head)} new', 1),
       'event+' => ('${_short(fact.at)}: new event', 2),
       'event-' => ('${_short(fact.at)}: event gone', 2),
-      'event~' => ('${_short(fact.at)}: ${fact.base} changed', 2),
+      'event~' => (
+        '${_short(fact.at)}: ${shortProperty(fact.base)} changed',
+        2,
+      ),
       'tree-' => ('${_short(fact.base)} removed', 3),
       'description' ||
       'key' => ('${_short(fact.base)} changed to ${_short(fact.head)}', 4),
       _ => ('${_short(fact.at)} resized from ${fact.base} to ${fact.head}', 5),
     };
-    causes.add((words: words, findings: seen[fact]!, rank: rank));
+    causes.add((
+      words: words,
+      findings: seen[fact]!,
+      facts: {fact},
+      rank: rank,
+    ));
   }
   return causes;
 }

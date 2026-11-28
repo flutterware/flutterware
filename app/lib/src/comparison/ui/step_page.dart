@@ -14,6 +14,8 @@ const stepPageKey = Key('comparison.step-page');
 const stepBackKey = Key('comparison.step-back');
 const stepPreviousKey = Key('comparison.step-previous');
 const stepNextKey = Key('comparison.step-next');
+const stepPreviousChangeKey = Key('comparison.step-previous-change');
+const stepNextChangeKey = Key('comparison.step-next-change');
 
 /// One step of a flow, pushed over the tree.
 ///
@@ -35,6 +37,8 @@ class StepPage extends StatelessWidget {
     this.position,
     this.onPrevious,
     this.onNext,
+    this.onPreviousChange,
+    this.onNextChange,
   });
 
   /// The flow this step belongs to, as its id — named under the step's title,
@@ -49,6 +53,11 @@ class StepPage extends StatelessWidget {
   /// it there.
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
+
+  /// The changed steps either side, over the ones that did not change. Null
+  /// when there is none that way.
+  final VoidCallback? onPreviousChange;
+  final VoidCallback? onNextChange;
 
   final ComparedItem item;
   final ShotPair shots;
@@ -127,6 +136,12 @@ class StepPage extends StatelessWidget {
               if (position != null) ...[
                 const Gap(FwSpacing.md),
                 _StepButton(
+                  key: stepPreviousChangeKey,
+                  icon: Icons.keyboard_double_arrow_left_rounded,
+                  tooltip: 'Previous change',
+                  onTap: onPreviousChange,
+                ),
+                _StepButton(
                   key: stepPreviousKey,
                   icon: Icons.chevron_left_rounded,
                   tooltip: 'Previous step',
@@ -137,6 +152,12 @@ class StepPage extends StatelessWidget {
                   icon: Icons.chevron_right_rounded,
                   tooltip: 'Next step',
                   onTap: onNext,
+                ),
+                _StepButton(
+                  key: stepNextChangeKey,
+                  icon: Icons.keyboard_double_arrow_right_rounded,
+                  tooltip: 'Next change',
+                  onTap: onNextChange,
                 ),
               ],
             ],
@@ -183,7 +204,7 @@ class _StepButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
 
-  /// Null at the end of the flow, which draws the button dimmed.
+  /// Null when there is nowhere to go, which draws the button dimmed.
   final VoidCallback? onTap;
 
   @override

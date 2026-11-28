@@ -71,6 +71,12 @@ class PreviewsTab extends StatefulWidget {
 
 bool _noneWithheld(ComparedState state) => false;
 
+/// Whether the list lists [row], once narrowed to one channel.
+bool _inNarrowing(ComparisonHalf half, ComparedItem row) => switch (half.only) {
+  null => true,
+  var channel => RuleSet(half.rules).showsOn(channel, row),
+};
+
 class _PreviewsTabState extends State<PreviewsTab> {
   late final _shots = ShotPair(widget.store);
   // The default answers both first questions at once: side by side shows what
@@ -131,7 +137,14 @@ class _PreviewsTabState extends State<PreviewsTab> {
     return rows.firstWhere(
       (row) => row.id == widget.selected,
       orElse: () {
-        var split = splitItems(rows.where((row) => row.state.isFinding));
+        var split = splitItems(
+          rows.where(
+            (row) =>
+                row.state.isFinding &&
+                !widget.half.hides(row) &&
+                _inNarrowing(widget.half, row),
+          ),
+        );
         return split.different.firstOrNull ??
             split.samePicture.firstOrNull ??
             rows.first;
@@ -246,13 +259,11 @@ class _Index extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var rules = RuleSet(half.rules);
+    bool matches(ComparedItem row) =>
+        filter.matches(row.id) && _inNarrowing(half, row);
     var findings = [
       for (var row in half.rows)
-        if (row.state.isFinding &&
-            !rules.hidesAll(row) &&
-            filter.matches(row.id))
-          row,
+        if (row.state.isFinding && !half.hides(row) && matches(row)) row,
     ];
     // Demoted, not deleted. The comparison design already settled this shape
     // for `skipped` rows — a row that is missing tells a reader nothing — and
@@ -260,16 +271,13 @@ class _Index extends StatelessWidget {
     // of about the tool.
     var hidden = [
       for (var row in half.rows)
-        if (row.state.isFinding &&
-            rules.hidesAll(row) &&
-            filter.matches(row.id))
-          row,
+        if (row.state.isFinding && half.hides(row) && matches(row)) row,
     ];
     var quiet = [
       for (var row in half.rows)
         if (filter.scope == IndexScope.all &&
             !row.state.isFinding &&
-            filter.matches(row.id))
+            matches(row))
           row,
     ];
     var pending = [
@@ -300,7 +308,9 @@ class _Index extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(FwSpacing.xl),
             child: Text(
-              filter.query.isEmpty ? 'No changes' : 'No matches',
+              filter.query.isEmpty && half.only == null
+                  ? 'No changes'
+                  : 'No matches',
               style: context.type.body.copyWith(color: context.colors.mut),
             ),
           ),

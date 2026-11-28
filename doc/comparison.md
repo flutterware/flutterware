@@ -25,6 +25,8 @@ The base is the one set in `tool/flutterware.dart`
 
 Entries whose code the branch didn't touch are skipped without being
 rendered, so a branch that changed no widget code finishes almost at once.
+A scenario only your branch has is replayed on your branch, so its screens are
+in the report.
 
 The result lands in an `index.json` (its path is printed last) and on the
 **Changes** screen of the studio, beside the diff. Each changed screen shows
@@ -45,6 +47,19 @@ The page lists what looks different first. A change that left the picture the
 same, such as a new widget around an old one, is labelled `same picture` and
 folded under one line. A small change is drawn zoomed in, both in that list and
 in the comment's mosaic.
+
+Clicking a changed scenario in that list opens the step it pictures. On a step,
+**Next change** and **Previous change** (the double arrows) skip the steps that
+did not change.
+
+On the previews and scenarios tabs, click a channel such as `pixels` to list
+only what changed there, and click it again to list everything. **Filter** hides
+a channel instead.
+
+When most of the rows share one change, a line above the list names it. **Hide
+same pictures** takes off the rows that have the same picture and show no other
+change, and lists them under **hidden by rules**. Rows whose picture changed
+stay. **Filter** brings the hidden ones back.
 
 `--report` writes a `comment.md` and a `mosaic.png` of the screens that look
 different, `base` beside `head`, with the exported page under `web/`. Entries
