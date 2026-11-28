@@ -392,10 +392,9 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
       listenable: half,
       builder: (context, _) {
         // The same verdict the panel draws over its list, controls included.
-        // A rule is session-scoped in the panel as well, and this page's
-        // session is the browser tab — drawn as labels, the chips were the
-        // page's whole filter and did nothing.
-        var header = ComparisonVerdict.ofHalf(half, onToggle: half.toggleRule);
+        // What it narrows or hides is session-scoped in the panel as well, and
+        // this page's session is the browser tab.
+        var header = ComparisonVerdict.ofHalf(half);
         return tab == 'previews'
             ? PreviewsTab(
                 half: half,

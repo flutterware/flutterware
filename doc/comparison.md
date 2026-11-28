@@ -50,6 +50,10 @@ Clicking a changed scenario in that list opens the step it pictures. On a step,
 **Next change** and **Previous change** (the double arrows) skip the steps that
 did not change.
 
+On the previews and scenarios tabs, click a channel such as `pixels` to list
+only what changed there, and click it again to list everything. **Filter** hides
+a channel instead.
+
 `--report` writes a `comment.md` and a `mosaic.png` of the screens that look
 different, with the exported page under `web/`. Both list the changes several
 findings share, such as one widget replaced by another in every screen. The
