@@ -846,6 +846,8 @@ void main() {
     var comment = File(report.commentPath).readAsStringSync();
     expect(comment, contains('[step `Pay`]'));
     expect(comment, isNot(contains('[step `Cart`]')));
+    // One step is named, and the row says there are others.
+    expect(comment, contains('/Pay) and 1 more step |'));
   });
 
   test("a scenario's face in the mosaic is its worst step with frames", () {
@@ -981,6 +983,43 @@ void main() {
       expect(mosaicText('Paid 🎉'), 'Paid ');
       // Leaving letters out would leave half a name.
       expect(mosaicText('Корзина'), isNull);
+    });
+  });
+
+  test('the change column says something on every row', () {
+    var report = writePrReport(
+      artifact: ComparisonArtifact(
+        previews: previews(const [
+          ComparedItem(id: 'demo/a.dart#new', state: ComparedState.added),
+          ComparedItem(id: 'demo/a.dart#gone', state: ComparedState.removed),
+          ComparedItem(
+            id: 'demo/a.dart#label',
+            state: ComparedState.changed,
+            texts: TextChannel(added: ['Pay'], removed: ['Buy']),
+            events: EventChannel(added: ['analytics opened'], removed: []),
+          ),
+          ComparedItem(
+            id: 'demo/a.dart#broken',
+            state: ComparedState.broke,
+            note: 'Expected a | here',
+          ),
+        ]),
+      ),
+      cache: cache,
+      against: 'master',
+      directory: p.join(temp.path, 'report'),
+    );
+    var rows = {
+      for (var line in File(report.commentPath).readAsLinesSync())
+        if (line.startsWith('| ['))
+          line.substring(3, line.indexOf(']')): line.split(' | ').last,
+    };
+
+    expect(rows, {
+      'new': 'only on this branch |',
+      'gone': 'only on the base |',
+      'label': '“Buy” changed to “Pay”, and 1 more |',
+      'broken': r'Expected a \| here |',
     });
   });
 

@@ -218,15 +218,20 @@ class _Names {
 /// One finding, whichever half it came from.
 class _Finding {
   const _Finding({
+    required this.source,
     required this.id,
     this.label,
     required this.tab,
     required this.state,
     this.delta,
+    this.step,
     this.item,
     this.frames,
     this.unseen = const [],
   });
+
+  /// The finding as the comparison recorded it.
+  final ComparedFinding source;
 
   final String id;
 
@@ -239,8 +244,12 @@ class _Finding {
 
   final ComparedState state;
 
-  /// The third column: `0.38% · 2 regions`, or the step that moved.
+  /// How much of the frame moved, or why a side has none: `0.38% · 2 regions`.
+  /// Null for the rest, which [_change] puts in words.
   final String? delta;
+
+  /// The step the third column names and opens.
+  final String? step;
 
   /// The row whose shots and clusters draw, when there is one.
   final ComparedItem? item;
@@ -276,6 +285,7 @@ List<_Finding> _findings(ComparisonArtifact artifact) {
     for (var finding in [...split.different, ...split.samePicture])
       if (finding.preview case var item?)
         _Finding(
+          source: finding,
           id: finding.id,
           label: item.label,
           tab: 'previews',
@@ -285,30 +295,54 @@ List<_Finding> _findings(ComparisonArtifact artifact) {
           unseen: unseenChannels(item),
         )
       else
-        _flowFinding(finding.scenario!),
+        _flowFinding(finding),
   ];
 }
 
-_Finding _flowFinding(ScenarioComparison scenario) {
+_Finding _flowFinding(ComparedFinding finding) {
+  var scenario = finding.scenario!;
   // The scenario's face in the mosaic is one step that has pictures — one row
   // per flow, because one decision in the source should not fill the comment
   // with four near-identical frames.
   var face = scenarioFace(scenario);
   return _Finding(
+    source: finding,
     id: scenario.scenario,
     tab: 'scenarios',
     state: scenario.state,
-    delta: face == null
-        ? scenario.branches.isEmpty
-              ? null
-              : '${scenario.branches.length} branch'
-                    '${scenario.branches.length == 1 ? '' : 'es'}'
-        : 'step `${face.id}`',
+    step: face?.id,
     item: face,
     // A flow whose one change is a new branch has no step to picture it.
     frames: face == null ? branchFace(scenario) : scenario.frames[face.id],
     unseen: scenarioUnseenChannels(scenario),
   );
+}
+
+/// The table's third column, linked to [page] where it names a step.
+///
+/// Never empty where the comparison has something to say: a reader read an
+/// empty cell as nothing having changed.
+String _change(_Finding finding, List<ChangeCause> causes, String page) {
+  // Nothing changed in a side that is not there.
+  if (finding.state == ComparedState.added) return 'only on this branch';
+  if (finding.state == ComparedState.removed) return 'only on the base';
+  if (finding.step case var step?) {
+    var others = finding.source.scenario!.items
+        .where((item) => isComparedFinding(item.state) && item.id != step)
+        .length;
+    var link = '[step `$step`]($page/${_component(step)})';
+    return others == 0
+        ? link
+        : '$link and $others more step${others == 1 ? '' : 's'}';
+  }
+  if (finding.delta case var delta?) return _markdown(delta);
+  var branches = finding.source.scenario?.branches.length ?? 0;
+  if (branches > 0) return '$branches branch${branches == 1 ? '' : 'es'}';
+  if (changeOf(finding.source, causes) case (:var words, :var more)) {
+    return more == 0 ? _markdown(words) : '${_markdown(words)}, and $more more';
+  }
+  var errors = finding.source.scenario?.headErrors;
+  return _markdown(_oneLine(errors?.firstOrNull) ?? '');
 }
 
 String? _delta(ComparedItem item) {
@@ -842,26 +876,20 @@ String _comment(
         : '${findings.length} finding${findings.length == 1 ? '' : 's'}';
     buffer
       ..writeln('<details><summary>$shown</summary>\n')
-      ..writeln('| entry | state | Δ |')
+      ..writeln('| entry | state | change |')
       ..writeln('|---|---|---|');
     for (var finding in findings.take(commentRowCap)) {
       // Every row is a door into the page: the entry opens its finding, and a
       // scenario's Δ opens the very step that moved. The fragment grammar is
       // the viewer's own — `<tab>/<selection>`, escapes spelled out so an
       // id's `#` neither ends the URL nor breaks the markdown.
-      var entry = names.cell(
-        finding,
-        '$viewerUrlPlaceholder#${finding.tab}/${_component(finding.id)}',
+      var page =
+          '$viewerUrlPlaceholder#${finding.tab}/${_component(finding.id)}';
+      var entry = names.cell(finding, page);
+      buffer.writeln(
+        '| $entry | ${finding.stateLabel} | '
+        '${_change(finding, causes, page)} |',
       );
-      var delta = finding.delta ?? '';
-      if (finding.tab == 'scenarios' &&
-          finding.item != null &&
-          delta.isNotEmpty) {
-        delta =
-            '[$delta]($viewerUrlPlaceholder#scenarios/'
-            '${_component(finding.id)}/${_component(finding.item!.id)})';
-      }
-      buffer.writeln('| $entry | ${finding.stateLabel} | $delta |');
     }
     if (findings.length > commentRowCap) {
       buffer.writeln(
