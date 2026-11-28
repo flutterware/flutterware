@@ -93,21 +93,32 @@ extension type RuleSet(List<ComparisonRule> rules) {
   bool hidesAll(ComparedItem item) {
     var any = false;
     for (var delta in item.deltas) {
-      // What cannot make a finding cannot keep one visible. `system` chatter
-      // never decides a state (see [EventChannel.significant]), so when a rule
-      // has hidden everything that did, the row folds away rather than
-      // surviving to show only the chatter.
-      if (delta.channel == 'events' &&
-          delta.subchannel == EventChannel.systemSubchannel) {
-        continue;
-      }
-      // The same for a tree read by two versions of the walk — see
-      // [TreeChannel.significant].
-      if (delta.channel == 'tree' && (item.tree?.skewed ?? false)) continue;
+      if (!_counts(delta, item)) continue;
       any = true;
       if (!hides(delta)) return false;
     }
     return any;
+  }
+
+  /// Whether [item] still says something on [channel]: what a list narrowed to
+  /// one channel keeps.
+  bool showsOn(String channel, ComparedItem item) => item.deltas.any(
+    (delta) =>
+        delta.channel == channel && _counts(delta, item) && !hides(delta),
+  );
+
+  /// Whether [delta] can make a finding, and so keep one visible.
+  ///
+  /// `system` chatter never decides a state (see [EventChannel.significant]),
+  /// so when a rule has hidden everything that did, the row folds away rather
+  /// than surviving to show only the chatter. The same for a tree read by two
+  /// versions of the walk — see [TreeChannel.significant].
+  static bool _counts(ChannelDelta delta, ComparedItem item) {
+    if (delta.channel == 'events' &&
+        delta.subchannel == EventChannel.systemSubchannel) {
+      return false;
+    }
+    return delta.channel != 'tree' || !(item.tree?.skewed ?? false);
   }
 
   /// Whether a rule on [facet] = [value] is in force.

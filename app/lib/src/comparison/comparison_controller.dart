@@ -126,6 +126,22 @@ class ComparisonHalf extends ChangeNotifier {
     } else {
       rules.add(rule);
     }
+    // A list narrowed to a channel that is now hidden would be empty.
+    if (only case var channel? when RuleSet(rules).has('channel', channel)) {
+      only = null;
+    }
+    notifyListeners();
+  }
+
+  /// The one channel the list is narrowed to, or null to list every change.
+  ///
+  /// Session-scoped like [rules].
+  String? only;
+
+  /// Narrows the list to [channel], or lists every change again when it
+  /// already is.
+  void toggleOnly(String channel) {
+    only = only == channel ? null : channel;
     notifyListeners();
   }
 

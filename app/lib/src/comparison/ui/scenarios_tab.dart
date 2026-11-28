@@ -107,6 +107,17 @@ bool _noneWithheld(ComparedState state) => false;
   );
 }
 
+/// Whether the list lists [scenario], once narrowed to one channel: one of its
+/// changed steps has to say something there.
+bool _inNarrowing(ComparisonHalf half, ScenarioComparison scenario) {
+  var channel = half.only;
+  if (channel == null) return true;
+  var rules = RuleSet(half.rules);
+  return scenario.items.any(
+    (step) => step.state.isFinding && rules.showsOn(channel, step),
+  );
+}
+
 class _ScenariosTabState extends State<ScenariosTab> {
   late final _shots = ShotPair(widget.store);
   // The default answers both first questions at once: side by side shows what
@@ -197,7 +208,11 @@ class _ScenariosTabState extends State<ScenariosTab> {
       // The first one the list draws, so this opens on a flow a reader can see
       // something in whenever there is one.
       orElse: () {
-        var split = splitScenarios(scenarios.where((s) => s.state.isFinding));
+        var split = splitScenarios(
+          scenarios.where(
+            (s) => s.state.isFinding && _inNarrowing(widget.half, s),
+          ),
+        );
         return split.different.firstOrNull ??
             split.samePicture.firstOrNull ??
             scenarios.first;
@@ -423,26 +438,28 @@ class _Index extends StatelessWidget {
       return any;
     }
 
+    bool matches(ScenarioComparison s) =>
+        filter.matches(s.scenario) && _inNarrowing(half, s);
     var findings = [
       for (var s in half.scenarios)
-        if (s.state.isFinding && !allHidden(s) && filter.matches(s.scenario)) s,
+        if (s.state.isFinding && !allHidden(s) && matches(s)) s,
     ];
     var hidden = [
       for (var s in half.scenarios)
-        if (s.state.isFinding && allHidden(s) && filter.matches(s.scenario)) s,
+        if (s.state.isFinding && allHidden(s) && matches(s)) s,
     ];
     // Not findings, and not quiet either: listed whatever the scope, since
     // each is a scenario whose output depended on the machine that ran it.
     var unsure = [
       for (var s in half.scenarios)
-        if (!s.compared && filter.matches(s.scenario)) s,
+        if (!s.compared && matches(s)) s,
     ];
     var quiet = [
       for (var s in half.scenarios)
         if (filter.scope == IndexScope.all &&
             !s.state.isFinding &&
             s.compared &&
-            filter.matches(s.scenario))
+            matches(s))
           s,
     ];
     var pending = [
@@ -473,7 +490,9 @@ class _Index extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(FwSpacing.xl),
             child: Text(
-              filter.query.isEmpty ? 'No changes' : 'No matches',
+              filter.query.isEmpty && half.only == null
+                  ? 'No changes'
+                  : 'No matches',
               style: context.type.body.copyWith(color: context.colors.mut),
             ),
           ),

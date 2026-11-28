@@ -36,6 +36,8 @@ class ComparisonVerdict extends StatelessWidget {
     this.newCount,
     this.rules = const [],
     this.onToggle,
+    this.only,
+    this.onOnly,
   });
 
   /// The things whose channels are counted. For the scenario half these are
@@ -65,18 +67,21 @@ class ComparisonVerdict extends StatelessWidget {
   /// not.
   final ValueChanged<ComparisonRule>? onToggle;
 
+  /// The channel the list is narrowed to, whose chip is drawn picked.
+  final String? only;
+
+  /// Narrows the list to a channel, or widens it again when it already is.
+  /// Null with [onToggle] null too draws the chips as labels.
+  final ValueChanged<String>? onOnly;
+
   /// The verdict of one [ComparisonHalf], built the same wherever the half is
-  /// drawn — the panel and the exported page both wire [onToggle] to the
-  /// half's own rules.
+  /// drawn — the panel and the exported page alike.
   ///
   /// The scenario half's findings are its **steps**, not its flows: a flow's
   /// verdict is a roll-up of the steps inside it, and the channels live on the
   /// steps. Counting flows would say `7 findings` and then be unable to name a
   /// single channel.
-  static ComparisonVerdict ofHalf(
-    ComparisonHalf half, {
-    ValueChanged<ComparisonRule>? onToggle,
-  }) {
+  static ComparisonVerdict ofHalf(ComparisonHalf half) {
     var findings = switch (half.kind) {
       ComparisonHalfKind.previews => [
         for (var row in half.rows)
@@ -91,7 +96,9 @@ class ComparisonVerdict extends StatelessWidget {
     return ComparisonVerdict(
       findings: findings,
       rules: half.rules,
-      onToggle: onToggle,
+      onToggle: half.toggleRule,
+      only: half.only,
+      onOnly: half.toggleOnly,
       unit: switch (half.kind) {
         ComparisonHalfKind.previews => 'entry',
         ComparisonHalfKind.scenarios => 'step',
@@ -220,7 +227,7 @@ class ComparisonVerdict extends StatelessWidget {
             if (delta.channel != 'pixels' && !_isSystem(delta)) delta,
         ],
     ]);
-    if (total.isEmpty) return const SizedBox.shrink();
+    if (total.isEmpty && only == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         FwSpacing.xl,
@@ -231,7 +238,8 @@ class ComparisonVerdict extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // The four channels report; the knobs live in the Filter popover.
+          // The four channels report, and a tap narrows the list to one.
+          // Hiding lives in the Filter popover.
           // Subchannels used to sit here as sibling chips — ten equal-weight
           // pills, a hierarchy drawn as a list — and the row was unreadable.
           Row(
@@ -247,18 +255,20 @@ class ComparisonVerdict extends StatelessWidget {
                   runSpacing: FwSpacing.xs,
                   children: [
                     for (var channel in _channels)
-                      if (total[channel] case var count?)
+                      // A narrowed channel keeps its chip even once nothing
+                      // is left on it: it is the way back to the whole list.
+                      if (total.containsKey(channel) || only == channel)
                         _ChannelCount(
                           label: channel,
                           count: fired[channel] ?? 0,
-                          hiddenCount: count,
+                          hiddenCount: total[channel] ?? 0,
                           unit: unit,
                           excluded: set.has('channel', channel),
-                          onToggle: onToggle == null
-                              ? null
-                              : () => onToggle!(
-                                  ComparisonRule.on('channel', channel),
-                                ),
+                          picked: only == channel,
+                          onTap: _chipTap(
+                            channel,
+                            excluded: set.has('channel', channel),
+                          ),
                         ),
                     if (newCount case var count? when count > 0)
                       Tooltip(
@@ -327,6 +337,18 @@ class ComparisonVerdict extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// A hidden channel's chip brings it back; any other narrows the list.
+  VoidCallback? _chipTap(String channel, {required bool excluded}) {
+    if (excluded) {
+      var toggle = onToggle;
+      return toggle == null
+          ? null
+          : () => toggle(ComparisonRule.on('channel', channel));
+    }
+    var narrow = onOnly;
+    return narrow == null ? null : () => narrow(channel);
   }
 
   /// `pixels, tree or texts` — the last join is a word, because this is read
@@ -686,9 +708,9 @@ class _FacetRow extends StatelessWidget {
   }
 }
 
-/// A channel or subchannel, its count, and whether it is being looked at.
+/// A channel, its count, and whether it is being looked at.
 ///
-/// An excluded chip is struck through and keeps the count it is **hiding**,
+/// A picked chip is the one the list is narrowed to. An excluded chip is struck through and keeps the count it is **hiding**,
 /// not the zero it is showing: *"Off recedes rather than disappears — the
 /// count is still the reason a reader would turn it back on."*
 class _ChannelCount extends StatelessWidget {
@@ -698,7 +720,8 @@ class _ChannelCount extends StatelessWidget {
     required this.hiddenCount,
     required this.unit,
     required this.excluded,
-    this.onToggle,
+    required this.picked,
+    this.onTap,
   });
 
   final String label;
@@ -711,7 +734,8 @@ class _ChannelCount extends StatelessWidget {
 
   final String unit;
   final bool excluded;
-  final VoidCallback? onToggle;
+  final bool picked;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -728,9 +752,13 @@ class _ChannelCount extends StatelessWidget {
         vertical: 2,
       ),
       decoration: BoxDecoration(
-        color: excluded ? colors.panel2 : null,
+        color: picked
+            ? colors.accentSoft
+            : excluded
+            ? colors.panel2
+            : null,
         borderRadius: BorderRadius.circular(context.radii.radius),
-        border: Border.all(color: colors.line),
+        border: Border.all(color: picked ? colors.accentDark : colors.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -746,18 +774,22 @@ class _ChannelCount extends StatelessWidget {
               decoration: excluded ? TextDecoration.lineThrough : null,
             ),
           ),
-          if (excluded) ...[
+          if (excluded || picked) ...[
             const Gap(FwSpacing.xs),
             Icon(Icons.close, size: 11, color: colors.mut),
           ],
         ],
       ),
     );
-    if (onToggle == null) return chip;
+    if (onTap == null) return chip;
     return Tooltip(
-      message: excluded ? 'Show $label again' : 'Stop showing $label',
+      message: excluded
+          ? 'Show $label again'
+          : picked
+          ? 'Show every change'
+          : 'Show only $label changes',
       waitDuration: const Duration(milliseconds: 400),
-      child: Tappable(onTap: onToggle, child: chip),
+      child: Tappable(onTap: onTap, child: chip),
     );
   }
 }

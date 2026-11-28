@@ -733,8 +733,7 @@ class _HalfView extends StatelessWidget {
   /// Drawn here it sat above *everything the tab renders*, which includes a
   /// pushed step page — so a header about eleven steps stayed on screen over a
   /// page about one of them. Only the half knows when it is showing a list.
-  Widget _verdict() =>
-      ComparisonVerdict.ofHalf(half, onToggle: half.toggleRule);
+  Widget _verdict() => ComparisonVerdict.ofHalf(half);
 
   Widget _rows(BuildContext context) => switch (half.kind) {
     ComparisonHalfKind.previews => PreviewsTab(

@@ -5,10 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutterware_app/src/comparison/ui/previews_tab.dart';
 import 'package:flutterware_app/src/comparison/ui/scenarios_tab.dart';
 import 'package:flutterware_app/src/comparison/web_viewer.dart';
+import 'package:flutterware_app/src/ui/popover_menu.dart';
 import 'package:flutterware_app/src/ui/theme.dart';
 
 /// The exported page filters its list the way the panel does: a channel chip
-/// is a control there too, not a label.
+/// narrows it there too.
 void main() {
   const card = 'demo/card.dart#card';
   const list = 'demo/list.dart#list';
@@ -74,23 +75,48 @@ void main() {
   Text chip(WidgetTester tester, String label) =>
       tester.widget<Text>(find.text(label));
 
-  testWidgets('a channel chip hides the rows only it spoke for', (
-    tester,
-  ) async {
+  testWidgets('a channel chip narrows the list to its rows', (tester) async {
     await open(tester, 'previews');
-    expect(find.byKey(previewRowKey(list)), findsOneWidget);
 
     await tester.tap(find.text('texts · 1 entry'));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(previewRowKey(list)), findsOneWidget);
+    expect(find.byKey(previewRowKey(card)), findsNothing);
+    expect(chip(tester, 'texts · 1 entry').style?.decoration, isNull);
+
+    await tester.tap(find.text('texts · 1 entry'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(previewRowKey(card)), findsOneWidget);
+    expect(find.byKey(previewRowKey(list)), findsOneWidget);
+  });
+
+  testWidgets('a channel hidden from the filter menu is struck through, and '
+      'its chip brings it back', (tester) async {
+    await open(tester, 'previews');
+
+    await tester.tap(find.text('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PopoverMenuSurface),
+        matching: find.text('texts'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
     expect(find.byKey(previewRowKey(list)), findsNothing);
     expect(find.byKey(previewRowKey(card)), findsOneWidget);
-    // And the chip says so: struck through, keeping the count it hides.
+    // Struck through, keeping the count it hides.
     expect(
       chip(tester, 'texts · 1 entry').style?.decoration,
       TextDecoration.lineThrough,
     );
 
+    // The menu closes first: its barrier takes the next tap.
+    await tester.tapAt(const Offset(5, 895));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('texts · 1 entry'));
     await tester.pumpAndSettle();
 
@@ -98,17 +124,16 @@ void main() {
     expect(chip(tester, 'texts · 1 entry').style?.decoration, isNull);
   });
 
-  testWidgets('a flow goes when every step that changed is hidden', (
+  testWidgets('a narrowed flow list keeps the flows with such a step', (
     tester,
   ) async {
     await open(tester, 'scenarios');
-    expect(find.byKey(scenarioRowKey(refund)), findsOneWidget);
 
     await tester.tap(find.text('texts · 1 step'));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(scenarioRowKey(refund)), findsNothing);
-    expect(find.byKey(scenarioRowKey(pay)), findsOneWidget);
+    expect(find.byKey(scenarioRowKey(refund)), findsOneWidget);
+    expect(find.byKey(scenarioRowKey(pay)), findsNothing);
   });
 }
 
