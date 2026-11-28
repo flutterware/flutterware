@@ -139,7 +139,10 @@ class _PreviewsTabState extends State<PreviewsTab> {
       orElse: () {
         var split = splitItems(
           rows.where(
-            (row) => row.state.isFinding && _inNarrowing(widget.half, row),
+            (row) =>
+                row.state.isFinding &&
+                !widget.half.hides(row) &&
+                _inNarrowing(widget.half, row),
           ),
         );
         return split.different.firstOrNull ??
@@ -256,12 +259,11 @@ class _Index extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var rules = RuleSet(half.rules);
     bool matches(ComparedItem row) =>
         filter.matches(row.id) && _inNarrowing(half, row);
     var findings = [
       for (var row in half.rows)
-        if (row.state.isFinding && !rules.hidesAll(row) && matches(row)) row,
+        if (row.state.isFinding && !half.hides(row) && matches(row)) row,
     ];
     // Demoted, not deleted. The comparison design already settled this shape
     // for `skipped` rows — a row that is missing tells a reader nothing — and
@@ -269,7 +271,7 @@ class _Index extends StatelessWidget {
     // of about the tool.
     var hidden = [
       for (var row in half.rows)
-        if (row.state.isFinding && rules.hidesAll(row) && matches(row)) row,
+        if (row.state.isFinding && half.hides(row) && matches(row)) row,
     ];
     var quiet = [
       for (var row in half.rows)

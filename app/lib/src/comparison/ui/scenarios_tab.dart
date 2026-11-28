@@ -118,6 +118,18 @@ bool _inNarrowing(ComparisonHalf half, ScenarioComparison scenario) {
   );
 }
 
+/// Whether [half] drops [scenario]: every changed step inside it is hidden,
+/// since a flow has no channels of its own.
+bool _allHidden(ComparisonHalf half, ScenarioComparison scenario) {
+  var any = false;
+  for (var step in scenario.items) {
+    if (!step.state.isFinding) continue;
+    any = true;
+    if (!half.hides(step)) return false;
+  }
+  return any;
+}
+
 class _ScenariosTabState extends State<ScenariosTab> {
   late final _shots = ShotPair(widget.store);
   // The default answers both first questions at once: side by side shows what
@@ -210,7 +222,10 @@ class _ScenariosTabState extends State<ScenariosTab> {
       orElse: () {
         var split = splitScenarios(
           scenarios.where(
-            (s) => s.state.isFinding && _inNarrowing(widget.half, s),
+            (s) =>
+                s.state.isFinding &&
+                !_allHidden(widget.half, s) &&
+                _inNarrowing(widget.half, s),
           ),
         );
         return split.different.firstOrNull ??
@@ -425,28 +440,15 @@ class _Index extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var rules = RuleSet(half.rules);
-    // A flow is hidden when every finding *step* inside it is, since a flow
-    // has no channels of its own — its verdict is a roll-up of the steps.
-    bool allHidden(ScenarioComparison s) {
-      var any = false;
-      for (var step in s.items) {
-        if (!step.state.isFinding) continue;
-        any = true;
-        if (!rules.hidesAll(step)) return false;
-      }
-      return any;
-    }
-
     bool matches(ScenarioComparison s) =>
         filter.matches(s.scenario) && _inNarrowing(half, s);
     var findings = [
       for (var s in half.scenarios)
-        if (s.state.isFinding && !allHidden(s) && matches(s)) s,
+        if (s.state.isFinding && !_allHidden(half, s) && matches(s)) s,
     ];
     var hidden = [
       for (var s in half.scenarios)
-        if (s.state.isFinding && allHidden(s) && matches(s)) s,
+        if (s.state.isFinding && _allHidden(half, s) && matches(s)) s,
     ];
     // Not findings, and not quiet either: listed whatever the scope, since
     // each is a scenario whose output depended on the machine that ran it.

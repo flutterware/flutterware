@@ -55,7 +55,7 @@ void main() {
     },
   });
 
-  Future<void> open(WidgetTester tester, String tab) async {
+  Future<void> open(WidgetTester tester, String tab, {String? raw}) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -64,7 +64,7 @@ void main() {
         theme: appTheme,
         home: ComparisonWebViewer(
           base: Uri.parse('http://host/page#$tab'),
-          raw: index,
+          raw: raw ?? index,
           history: _History(),
         ),
       ),
@@ -122,6 +122,69 @@ void main() {
 
     expect(find.byKey(previewRowKey(list)), findsOneWidget);
     expect(chip(tester, 'texts · 1 entry').style?.decoration, isNull);
+  });
+
+  testWidgets('hiding the shared change takes off same pictures with nothing '
+      'else', (tester) async {
+    const toast = 'demo/toast.dart#toast';
+    const moved = 'demo/moved.dart#moved';
+    var shared = jsonEncode({
+      'base': 'abc123',
+      'against': 'origin/master',
+      'previews': {
+        'items': [
+          {'id': card, 'state': 'changed', 'channels': texts},
+          {'id': list, 'state': 'changed', 'channels': texts},
+          {
+            'id': moved,
+            'state': 'changed',
+            'channels': {...texts, ...pixels},
+          },
+          {
+            'id': toast,
+            'state': 'changed',
+            'channels': {
+              ...texts,
+              'events': {
+                'added': ['analytics opened'],
+                'removed': <String>[],
+              },
+            },
+          },
+        ],
+      },
+    });
+    await open(tester, 'previews', raw: shared);
+    expect(
+      find.textContaining('same change in all 4 entries: “Buy” changed to'),
+      findsOne,
+    );
+
+    await tester.tap(find.text('Hide same pictures'));
+    await tester.pumpAndSettle();
+
+    // The two that look the same and have nothing else are under the hidden
+    // line, folded. One with another change stays, and so does one whose
+    // picture changed.
+    expect(find.byKey(previewRowKey(card)), findsNothing);
+    expect(find.byKey(previewRowKey(list)), findsNothing);
+    expect(find.byKey(previewRowKey(toast)), findsOneWidget);
+    expect(find.byKey(previewRowKey(moved)), findsOneWidget);
+    expect(find.text('2 hidden by rules'), findsOne);
+    expect(find.text('2 entries hidden by 1 rule'), findsOne);
+
+    // The menu says what is hidden, and takes it back.
+    await tester.tap(find.text('Filter · 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PopoverMenuSurface),
+        matching: find.byIcon(Icons.close),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(previewRowKey(card)), findsOneWidget);
   });
 
   testWidgets('a narrowed flow list keeps the flows with such a step', (
