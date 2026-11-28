@@ -207,11 +207,17 @@ class ScenariosPlan {
     required this.toRun,
     required this.total,
     this.keys = const {},
+    this.newOnHead = const {},
     this.because = const {},
   });
 
-  /// Scenarios answered without replaying: added, removed, skipped.
+  /// Scenarios answered without replaying: removed and skipped.
   final List<ScenarioComparison> settled;
+
+  /// The scenarios only this branch declares, each with its replay's key in
+  /// the [ReplayStore]. Replayed on this side alone: there is nothing to
+  /// compare them with, and their pictures are what a reader wants of them.
+  final Map<String, String> newOnHead;
 
   /// The ids that have to be compared from both sides' frames — replayed, or
   /// read from the [ReplayStore] under [keys].
@@ -402,12 +408,15 @@ class ScenariosRunner {
         imports: imports,
         digests: digests,
       );
-      if (provisional.toRun.isEmpty) return provisional;
+      if (provisional.toRun.isEmpty && provisional.newOnHead.isEmpty) {
+        return provisional;
+      }
       // A second push whose inputs did not move: every replay the change
       // needs is filed, so no harness has to start to answer it.
-      if (provisional.keys.values.every(
-        (key) => _store.has(key.base) && _store.has(key.head),
-      )) {
+      if ([
+        for (var key in provisional.keys.values) ...[key.base, key.head],
+        ...provisional.newOnHead.values,
+      ].every(_store.has)) {
         return provisional;
       }
     }
@@ -456,14 +465,9 @@ class ScenariosRunner {
     var settled = <ScenarioComparison>[];
     var toRun = <String>[];
     var keys = <String, ({String base, String head})>{};
+    var newOnHead = <String, String>{};
     var reasons = <String>[];
     for (var id in headIds) {
-      if (!baseIds.contains(id)) {
-        settled.add(
-          ScenarioComparison.notRun(scenario: id, state: ComparedState.added),
-        );
-        continue;
-      }
       // The scenario's own file and the folder config the harness wraps it
       // in. Both decide what it draws, and only the first is named by
       // anything the scenario imports — so both the closure and the reach
@@ -478,6 +482,18 @@ class ScenariosRunner {
         ...imports.packagesOf(file),
         if (config != null) ...imports.packagesOf(config),
       });
+      if (!baseIds.contains(id)) {
+        newOnHead[id] = _keyFor(
+          id,
+          imports,
+          headRoot,
+          file,
+          config,
+          lock,
+          digests,
+        );
+        continue;
+      }
       var decision = SkipDecision.of(
         entryId: id,
         memo: cache.memo,
@@ -524,8 +540,9 @@ class ScenariosRunner {
     return ScenariosPlan(
       settled: settled,
       toRun: toRun,
-      total: settled.length + toRun.length,
+      total: settled.length + toRun.length + newOnHead.length,
       keys: keys,
+      newOnHead: newOnHead,
       because: foldReasons(reasons),
     );
   }
@@ -809,6 +826,45 @@ class ScenariosRunner {
     );
   }
 
+  /// The replay of a scenario only this branch has, read from the store or
+  /// taken now and believed the way a compared side is — see [_confirm].
+  ///
+  /// One that cannot be believed leaves the scenario `added` with no steps and
+  /// the reason in its errors, which is what every new scenario was before its
+  /// pictures were taken.
+  Future<({ScenarioComparison comparison, int replayed})> _replayNew(
+    String id,
+    String key, {
+    required String outDir,
+  }) async {
+    var filed = _store.readReplay(key);
+    var replayed = 0;
+    ConfirmedSide side;
+    if (filed != null) {
+      side = ConfirmedSide.result(filed);
+    } else {
+      onProgress?.call('replaying "${_nameOf(id)}", new on this side');
+      var first = await source.shots(id, base: false, outDir: outDir);
+      clock?.unsettled(id, first.unsettled, stillTicking: first.stillTicking);
+      var before = _retries;
+      side = await _confirm(id, key, first, base: false, outDir: outDir);
+      replayed = 1 + _retries - before;
+    }
+    return (
+      comparison: switch (side.replay) {
+        var head? => newScenarioComparison(id, head),
+        null => ScenarioComparison(
+          scenario: id,
+          items: const [],
+          branches: const [],
+          state: ComparedState.added,
+          headErrors: [?side.inconclusive],
+        ),
+      },
+      replayed: replayed,
+    );
+  }
+
   static String _nameOf(String id) =>
       id.contains('#') ? id.substring(id.indexOf('#') + 1) : id;
 
@@ -941,8 +997,23 @@ class ScenariosRunner {
         clock?.pooledOnly(id);
       }
     }
-    var items = [...settled, ...answered.nonNulls];
     if (deferred.isNotEmpty) clock?.add('scenarios.alone', alone.elapsed);
+
+    // One at a time and after everything else: what is filed here is what the
+    // base side of a later branch reads back, so it is not taken beside load.
+    var shown = <ScenarioComparison>[];
+    if (plan.newOnHead.isNotEmpty) {
+      var showing = Stopwatch()..start();
+      for (var MapEntry(key: id, value: key) in plan.newOnHead.entries) {
+        cancel?.check();
+        var row = await _replayNew(id, key, outDir: outDir);
+        replays += row.replayed;
+        shown.add(row.comparison);
+        onScenario?.call(row.comparison);
+      }
+      clock?.add('scenarios.replay', showing.elapsed);
+    }
+    var items = [...settled, ...answered.nonNulls, ...shown];
     clock
       ?..add('scenarios.compare', _comparing.elapsed)
       ..add('scenarios.filing', _filing.elapsed);
