@@ -137,7 +137,7 @@ class PagesServer {
         exited,
       );
     } catch (_) {
-      await _end(process, exited);
+      await _end(process, exited, timeout: const Duration(seconds: 2));
       rethrow;
     }
   }

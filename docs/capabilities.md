@@ -29,7 +29,7 @@ cd app && dart run bin/fw.dart <command>
 | `init` | write the two files this project needs |
 | `app [--release] [--json]` | open the flutterware GUI |
 | `mcp` | serve this project to an agent, over stdio |
-| `compare [--base=<ref>] [--package=<path>] [--entry=<id>] [--export[=<dir>]] [--frames=all\|changed] [--base-href=<path>] [--report=<dir>] [--jobs=<n>] [--json]` | compare this worktree's previews and scenarios with its base |
+| `compare [--base=<ref>] [--package=<path>] [--entry=<id>] [--export[=<dir>]] [--frames=all\|changed] [--base-href=<path>] [--report=<dir>] [--jobs=<n>] [--json]` | compare this worktree's previews, scenarios and pages with its base |
 | `capture [<address>] -o <file> [--size=WxH] [--theme=light\|dark] [--pixel-ratio=N] [--timeout=<seconds>]` | screenshot the GUI window at an address |
 | `render <point> [--as=svg\|png\|pdf] [--args=<json>\|@file] [--size=<w>x<h>] [-o <file>] [--text=<policy>] [--unsupported=<policy>] \| render bundle [--target=lib/renders.dart] [--out=build/render-bundle] [--platform=<linux-x64\|…>] [--json]` | render one of the app's render points to a file, or bundle them all for a server |
 | `version [--json]` | the flutterware version, and where it is installed |
@@ -2625,7 +2625,7 @@ durationMs: int
 
 #### `compare` — Compare against the base
 
-What this worktree did to the pictures: renders previews and replays scenarios on both sides of the branch and diffs them — pixels, widget tree, visible texts. Every package either half declares, unless `package` narrows it; a row from a repository with more than one carries the package in its id and in its `package` field. Nothing is blessed: both sides are computed from git on demand, and the skip rule answers entries whose closure nothing touched without rendering anything. Returns the verdict; the artifact at `index` has every row and channel.
+What this worktree did to the pictures: renders previews, replays scenarios and photographs pages on both sides of the branch and diffs them — pixels, widget tree, visible texts. Every package any half declares, unless `package` narrows it; a row from a repository with more than one carries the package in its id and in its `package` field. Nothing is blessed: both sides are computed from git on demand, and the skip rule answers entries whose closure nothing touched without rendering anything. Returns the verdict; the artifact at `index` has every row and channel.
 
 ```sh
 fw run previews compare [--base=…] [--package=…] [--entry=…] [--export=…] [--frames=…] [--base-href=…] [--report=…] [--jobs=…]
@@ -2636,7 +2636,7 @@ Returns `ComparisonCompareResult`:
 ```
 against: String   # What the comparison was against — the ref's name, as a header shows it.
 baseSha: String   # The merge base it resolved to.
-counts: Map<String, int>   # Every row by state, both halves merged: `{"changed": 2, "skipped": 9}`.
+counts: Map<String, int>   # Every row by state, every half merged: `{"changed": 2, "skipped": 9}`.
 channels: Map<String, int>   # How many findings each channel had something to say about: `{"pixels": 5, "tree": 3, "events": 2}`.
 eventChannels: Map<String, int>   # Event deltas by the channel they travelled on: `{"system": 192, "db": 3}`.
 shapes: List<ComparisonDelta>   # The distinct *shapes* of difference across the whole comparison, each with how many findings wore it.
@@ -2650,8 +2650,8 @@ shapes: List<ComparisonDelta>   # The distinct *shapes* of difference across the
   count: int?   # How many identical deltas this row stands for.
   items: int?   # How many findings wore this shape.
 findings: List<ComparisonFinding>   # The rows worth attention, worst first.
-  id: String   # The entry id, or the scenario id for a flow.
-  half: String   # `previews` or `scenarios`.
+  id: String   # The entry id, the scenario id for a flow, or `<sample>@<viewport>` for a page.
+  half: String   # `previews`, `scenarios` or `pages`.
   state: String   # `broke`, `failed`, `wasBroken`, `added`, `removed` or `changed` — declared worst-first, and the list is sorted by it.
   note: String?   # Why it is in the state it is, when the state alone does not say.
   delta: String?   # The size of the change: `0.38% · 2 regions` for pixels, the step that moved for a flow.
@@ -2670,14 +2670,15 @@ index: String   # The whole verdict as a file — every row, every channel, the 
 export: String?   # The browsable page, when `export` asked for one.
 report: String?   # The PR report directory, when `report` asked for one: `comment.md`, `mosaic.png`, the page under `web/`.
 scenariosNote: String?   # Why the scenario half has nothing to say, when it has nothing to say — a base harness that would not build reads differently from a project with no scenarios.
+pagesNote: String?   # Why the pages half has nothing to say, when it has nothing to say — a pages command that never printed its port, quoting what it printed.
 verdictGap: String?   # Why the verdict is incomplete, when it is — the sentence `fw compare` exits 1 on, and the published reader's own `verdictGap`, so an agent and a script over `index.json` read the same answer.
 ```
 
 | parameter | kind | required | default | |
 |---|---|---|---|---|
 | `base` | string | no | — | Any ref git can name — `origin/main`, a sha. Defaults to the project's base, then the default branch, taken at the merge base either way. |
-| `package` | choice | no | — | Narrow to one package. Omitting this compares **every** package either half declares, which is the default: a repository with previews in two packages and scenarios in two others gets one verdict covering all four. |
-| `entry` | string | no | — | Narrow to one entry or scenario id — as `entries` and the scenarios `list` action report them |
+| `package` | choice | no | — | Narrow to one package. Omitting this compares **every** package any half declares, which is the default: a repository with previews in two packages and scenarios in two others gets one verdict covering all four. |
+| `entry` | string | no | — | Narrow to one entry or scenario id — as `entries` and the scenarios `list` action report them — or a page sample, `site/home` or `site/home@phone` |
 | `export` | boolean | no | — | Write the comparison as a browsable page under `build/comparison/web` — the viewer, the index and a PNG per frame. Serve it over HTTP. |
 | `frames` | choice | no | — | Which pictures the exported page carries. `changed` writes the findings' frames only — the verdict is untouched, but an unchanged entry has no picture beside it and says so. On a run where the skip rule did not earn its keep that is most of the page. |
 | `base-href` | string | no | — | Where the exported page is mounted. Defaults to `./`, which resolves against the page's own URL and so works at a bucket root and under a per-pull-request prefix alike. Give an absolute `/comparisons/42/` only for a host that serves a directory without redirecting to a trailing slash. |
@@ -3258,3 +3259,32 @@ Exits 1 when `ok` is false, so a job can gate on this action.
 | parameter | kind | required | default | |
 |---|---|---|---|---|
 | `world` | string | no | — | The world it is for, by its file name — checked against the one open |
+
+
+### `flutterware.pages`
+
+HTML pages and emails a server renders, photographed in a pinned Chrome. `fw compare` shows what a branch changed in them.
+
+#### `screenshot` — Screenshot
+
+Photograph one sample at one viewport, the way `fw compare` does: starts the package's pages command, loads the sample in the pinned Chrome (downloaded the first time), waits for its fonts and writes the whole page as a PNG. An unknown sample is refused with the list of samples the command serves.
+
+```sh
+fw run pages screenshot --sample=<string> [--viewport=…] [--output=…]
+```
+
+Returns `Artifact`:
+
+```
+kind: String   # A MIME type where one fits — see the constants above.
+address: String   # What this is an artifact of, axes included.
+path: String?   # Where it was written, when it was written.
+text: String?   # The content itself, for artifacts small enough that making the reader open a file is worse than carrying it.
+meta: Map<String, Object?>?   # Anything the producer wants the reader to know: timings, compile stats, exit codes.
+```
+
+| parameter | kind | required | default | |
+|---|---|---|---|---|
+| `sample` | string | yes | — | The sample id, as `/index.json` lists it: `site/home`. |
+| `viewport` | string | no | — | A viewport name the sample or package declares, or <width>x<height>. The first declared one when omitted. |
+| `output` | string | no | — | Where to write, relative to the worktree; defaults under the package's build/flutterware/pages/ |

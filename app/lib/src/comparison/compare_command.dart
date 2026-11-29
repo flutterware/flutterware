@@ -339,7 +339,7 @@ Future<CompareOutcome> _runComparison({
     elapsed: watch.elapsed,
     refusals: refusals,
   );
-  onPreviews?.call(result);
+  if (previewsPackages.isNotEmpty) onPreviews?.call(result);
 
   var scenarios = await _compareScenarios(
     session: session,

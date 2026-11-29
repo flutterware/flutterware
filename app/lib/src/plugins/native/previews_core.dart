@@ -1648,10 +1648,11 @@ class PreviewsCore extends PluginCore {
         'Compare against the base',
         returns: ComparisonCompareResult,
         description:
-            'What this worktree did to the pictures: renders previews and '
-            'replays scenarios on both sides of the branch and diffs them — '
-            'pixels, widget tree, visible texts. Every package either half '
-            'declares, unless `package` narrows it; a row from a repository '
+            'What this worktree did to the pictures: renders previews, '
+            'replays scenarios and photographs pages on both sides of the '
+            'branch and diffs them — pixels, widget tree, visible texts. '
+            'Every package any half declares, unless `package` narrows it; '
+            'a row from a repository '
             'with more than one carries the package in its id and in its '
             '`package` field. Nothing is blessed: both sides are computed '
             'from git on demand, and the skip rule answers entries whose '
@@ -1674,7 +1675,7 @@ class PreviewsCore extends PluginCore {
             required: false,
             description:
                 'Narrow to one package. Omitting this compares **every** '
-                'package either half declares, which is the default: a '
+                'package any half declares, which is the default: a '
                 'repository with previews in two packages and scenarios in '
                 'two others gets one verdict covering all four.',
             options: [
@@ -1688,7 +1689,8 @@ class PreviewsCore extends PluginCore {
             required: false,
             description:
                 'Narrow to one entry or scenario id — as `entries` and the '
-                'scenarios `list` action report them',
+                'scenarios `list` action report them — or a page sample, '
+                '`site/home` or `site/home@phone`',
           ),
           const ActionParameter(
             'export',

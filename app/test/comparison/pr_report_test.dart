@@ -356,6 +356,84 @@ void main() {
     expect(written.where((x) => x > mosaic.width / 2), isNotEmpty);
   });
 
+  test('a page is a row linking the pages tab, with its picture', () {
+    file('p-base', 40);
+    file('p-head', 200);
+    var report = writePrReport(
+      artifact: ComparisonArtifact(
+        previews: previews(const []),
+        pages: previews([
+          ComparedItem(
+            id: 'site/home@phone',
+            label: 'Site · Home · phone',
+            state: ComparedState.changed,
+            texts: const TextChannel(added: ['New'], removed: ['Old']),
+            pixels: PixelChannel(
+              PixelDiff(
+                width: 6,
+                height: 6,
+                changedPixels: 36,
+                comparedPixels: 36,
+                sizeChanged: false,
+                clusters: const [
+                  DiffRect(x: 0, y: 0, width: 6, height: 6, pixels: 36),
+                ],
+              ),
+            ),
+            shots: (base: 'p-base', head: 'p-head'),
+          ),
+          const ComparedItem(
+            id: 'site/broken@phone',
+            label: 'Site · Broken · phone',
+            state: ComparedState.failed,
+            note: 'answered 500: The menu is unavailable.',
+          ),
+        ]),
+      ),
+      cache: cache,
+      against: 'main',
+      directory: p.join(temp.path, 'report'),
+    );
+
+    var comment = File(report.commentPath).readAsStringSync();
+    expect(comment, contains('**1 failed · 1 changed**'));
+    expect(
+      comment,
+      contains(
+        '| [Site · Home · phone]'
+        '($viewerUrlPlaceholder#pages/site%2Fhome%40phone) | changed | '
+        '100.00% · 1 region |',
+      ),
+    );
+    expect(
+      comment,
+      contains('| failed | answered 500: The menu is unavailable. |'),
+    );
+    expect(report.mosaicPath, isNotNull);
+  });
+
+  test('a pages command that never served is no verdict', () {
+    var report = writePrReport(
+      artifact: ComparisonArtifact(
+        previews: previews(const []),
+        pages: ComparisonResult(
+          baseSha: 'abc',
+          headRoot: '/w',
+          elapsed: Duration.zero,
+          rendered: 0,
+          items: const [],
+          note: 'server: `dart run tool/pages_server.dart` exited with code 1',
+        ),
+      ),
+      cache: cache,
+      against: 'main',
+      directory: temp.path,
+    );
+    var comment = File(report.commentPath).readAsStringSync();
+    expect(comment, contains('**no verdict**'));
+    expect(comment, contains('the pages half produced no verdict'));
+  });
+
   // To somebody skimming a pull request for visual changes, "1 changed" is a
   // screen that moved. One whose frames are identical has to say what moved
   // instead, in the comment rather than one click away in the viewer.

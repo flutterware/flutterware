@@ -126,6 +126,16 @@ void main() {
     expect(about.texts, isNull);
   });
 
+  test('a pages script this branch does not have is a note', () async {
+    var empty = Directory(p.join(scratch.path, 'empty'))..createSync();
+    var result = await runner(headRoot: empty.path, baseRoot: base).run();
+    expect(result.items, isEmpty);
+    expect(
+      result.note,
+      "this checkout's pages command: tool/pages_server.dart does not exist",
+    );
+  });
+
   test('a branch that adds pages compares them against nothing', () async {
     var empty = Directory(p.join(scratch.path, 'none'))..createSync();
     var result = await runner(headRoot: head, baseRoot: empty.path).run();

@@ -51,6 +51,39 @@ void main() {
     });
   });
 
+  group('the pages half', () {
+    test('has a tab when the project declares pages', () {
+      var withPages = ComparisonController(_FakeEnvironment()..hasPages = true);
+      addTearDown(withPages.dispose);
+
+      expect(withPages.declared.map((h) => h.kind), [
+        ComparisonHalfKind.previews,
+        ComparisonHalfKind.scenarios,
+        ComparisonHalfKind.pages,
+      ]);
+      expect(withPages.halfFor(ComparisonHalfKind.pages), withPages.pages);
+    });
+
+    test('a run fills its rows, is kept, and joins the artifact', () async {
+      environment
+        ..hasPages = true
+        ..streamPages = const [
+          ComparedItem(id: 'site/home@phone', state: ComparedState.changed),
+          ComparedItem(id: 'site/about@phone', state: ComparedState.same),
+        ];
+      var withPages = ComparisonController(environment);
+      addTearDown(withPages.dispose);
+
+      await withPages.compare(ComparisonHalfKind.pages);
+
+      expect(withPages.pages.stage, HalfStage.done);
+      expect(withPages.pages.findingCount, 1);
+      expect(environment.saved[ComparisonHalfKind.pages]?.items, hasLength(2));
+      expect(withPages.artifact?.pages?.items, hasLength(2));
+      expect(withPages.artifact?.previews.items, isEmpty);
+    });
+  });
+
   group('the kept run', () {
     // The idle state is never blank: the last answer loads from disk, marked
     // as restored, and the half stays idle — showing is not running.
@@ -406,6 +439,9 @@ class _FakeEnvironment implements ComparisonEnvironment {
   var hasScenarios = true;
 
   @override
+  var hasPages = false;
+
+  @override
   final shots = ShotCache('/unused');
 
   @override
@@ -421,6 +457,7 @@ class _FakeEnvironment implements ComparisonEnvironment {
   var cancelAtGate = false;
 
   List<ComparedItem> streamRows = const [];
+  List<ComparedItem> streamPages = const [];
   List<ScenarioComparison> streamScenarios = const [];
 
   int? planTotal;
@@ -506,6 +543,25 @@ class _FakeEnvironment implements ComparisonEnvironment {
       ran: 0,
       skipped: 0,
       elapsed: Duration.zero,
+    );
+  }
+
+  @override
+  Future<ComparisonResult> runPages(
+    String baseRoot, {
+    required void Function(ComparedItem row) onRow,
+    void Function(String phase)? onProgress,
+    CancelToken? cancel,
+  }) async {
+    for (var row in streamPages) {
+      onRow(row);
+    }
+    return ComparisonResult(
+      items: streamPages,
+      baseSha: baseSha,
+      headRoot: headRoot,
+      elapsed: Duration.zero,
+      rendered: streamPages.length,
     );
   }
 }

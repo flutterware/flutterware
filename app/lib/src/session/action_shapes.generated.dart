@@ -1724,7 +1724,7 @@ final resultShapes = <String, ResultShape>{
       <String, Object?>{
         'name': 'counts',
         'type': 'Map<String, int>',
-        'doc': 'Every row by state, both halves merged: `{"changed": 2, "skipped": 9}`.',
+        'doc': 'Every row by state, every half merged: `{"changed": 2, "skipped": 9}`.',
       },
       <String, Object?>{
         'name': 'channels',
@@ -1807,12 +1807,12 @@ final resultShapes = <String, ResultShape>{
             <String, Object?>{
               'name': 'id',
               'type': 'String',
-              'doc': 'The entry id, or the scenario id for a flow.',
+              'doc': 'The entry id, the scenario id for a flow, or `<sample>@<viewport>` for a page.',
             },
             <String, Object?>{
               'name': 'half',
               'type': 'String',
-              'doc': '`previews` or `scenarios`.',
+              'doc': '`previews`, `scenarios` or `pages`.',
             },
             <String, Object?>{
               'name': 'state',
@@ -1920,6 +1920,12 @@ final resultShapes = <String, ResultShape>{
         'doc': 'Why the scenario half has nothing to say, when it has nothing to say — a base harness that would not build reads differently from a project with no scenarios.',
       },
       <String, Object?>{
+        'name': 'pagesNote',
+        'type': 'String',
+        'optional': true,
+        'doc': 'Why the pages half has nothing to say, when it has nothing to say — a pages command that never printed its port, quoting what it printed.',
+      },
+      <String, Object?>{
         'name': 'verdictGap',
         'type': 'String',
         'optional': true,
@@ -1982,12 +1988,12 @@ final resultShapes = <String, ResultShape>{
       <String, Object?>{
         'name': 'id',
         'type': 'String',
-        'doc': 'The entry id, or the scenario id for a flow.',
+        'doc': 'The entry id, the scenario id for a flow, or `<sample>@<viewport>` for a page.',
       },
       <String, Object?>{
         'name': 'half',
         'type': 'String',
-        'doc': '`previews` or `scenarios`.',
+        'doc': '`previews`, `scenarios` or `pages`.',
       },
       <String, Object?>{
         'name': 'state',

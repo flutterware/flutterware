@@ -243,19 +243,25 @@ class PagesRunner {
     return only.contains(rowId) || only.contains(rowId.split('@').first);
   }
 
-  /// The server for [root], or a null server when the checkout has no pages
+  /// The server for [root], or a null server when the base has no pages
   /// command at all: a branch that adds pages compares them against nothing.
   Future<({PagesServer? server, String? failure})> _serve(
     String root, {
     required String side,
   }) async {
     var directory = p.join(root, _package);
-    if (!Directory(directory).existsSync()) {
-      return (server: null, failure: null);
-    }
-    if (spec.serve case ScriptRun(:var path)
-        when !File(p.join(directory, path)).existsSync()) {
-      return (server: null, failure: null);
+    var missing = !Directory(directory).existsSync()
+        ? _package
+        : switch (spec.serve) {
+            ScriptRun(:var path)
+                when !File(p.join(directory, path)).existsSync() =>
+              p.normalize(p.join(_package, path)),
+            _ => null,
+          };
+    if (missing != null) {
+      return side == 'base'
+          ? (server: null, failure: null)
+          : (server: null, failure: '$missing does not exist');
     }
     var watch = Stopwatch()..start();
     try {
@@ -545,7 +551,8 @@ class PagesRunner {
     var serve = spec.serve;
     if (serve is! ScriptRun) return const _Decision.run();
     var script = p.normalize(p.join(_package, serve.path));
-    if (!File(p.join(baseRoot, script)).existsSync()) {
+    if (!File(p.join(baseRoot, script)).existsSync() ||
+        !File(p.join(headRoot, script)).existsSync()) {
       return const _Decision.run();
     }
     var graph = ImportGraph.read(

@@ -103,6 +103,14 @@ final _sampleConfigs = <String, Map<String, Object?>>{
     start: const StackRun.command(['docker', 'compose', 'up', '--wait']),
     stop: const StackRun.command(['docker', 'compose', 'down']),
   ).config,
+  pagesPluginId: Pages(
+    packages: [
+      const PagesPackage(
+        Pkg('.'),
+        serve: StackRun.script('tool/pages_server.dart'),
+      ),
+    ],
+  ).config,
 };
 
 const _header = '''
