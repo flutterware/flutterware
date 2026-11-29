@@ -1,0 +1,167 @@
+@Tags(['browser'])
+@Timeout(Duration(minutes: 10))
+library;
+
+import 'dart:io';
+
+import 'package:flutterware/comparison_report.dart';
+import 'package:flutterware/plugins.dart';
+import 'package:flutterware_app/src/comparison/pages_half.dart';
+import 'package:flutterware_app/src/comparison/shot_cache.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../test/support/dart_executable.dart';
+
+/// The pages half over two checkouts of `fixtures/pages_site`: the base as
+/// committed, and a head whose home page says something else.
+void main() {
+  late Directory scratch;
+  late String base;
+  late String head;
+  late ShotCache cache;
+  late PageBrowserLease browser;
+  var dart = resolveDartExecutable();
+
+  setUpAll(() async {
+    scratch = Directory.systemTemp.createTempSync('pages_comparison_');
+    base = await _checkout(p.join(scratch.path, 'base'), dart);
+    head = await _checkout(p.join(scratch.path, 'head'), dart);
+    var library = File(p.join(head, 'lib', 'pages_site.dart'));
+    library.writeAsStringSync(
+      library.readAsStringSync().replaceFirst(
+        "const headline = 'Fresh coffee, every morning';",
+        "const headline = 'Fresh coffee, all day long';",
+      ),
+    );
+    cache = ShotCache(p.join(scratch.path, 'shots'));
+    browser = PageBrowserLease(onProgress: print);
+  });
+
+  tearDownAll(() async {
+    await browser.close();
+    scratch.deleteSync(recursive: true);
+  });
+
+  PagesRunner runner({required String headRoot, required String baseRoot}) =>
+      PagesRunner(
+        spec: const PagesPackageSpec(
+          packagePath: '.',
+          serve: ScriptRun('tool/pages_server.dart'),
+          inputs: ['web/'],
+        ),
+        headRoot: headRoot,
+        baseRoot: baseRoot,
+        baseSha: 'base',
+        cache: cache,
+        dart: dart,
+        browser: browser,
+      );
+
+  test(
+    'reports the changed sample, the same ones and the failing one',
+    () async {
+      var result = await runner(headRoot: head, baseRoot: base).run();
+      expect(result.note, isNull);
+      var byId = {for (var item in result.items) item.id: item};
+      expect(
+        byId.keys,
+        unorderedEquals([
+          'site/home@phone',
+          'site/home@computer',
+          'site/about@phone',
+          'site/about@computer',
+          'site/broken@phone',
+          'site/broken@computer',
+          'email/welcome@email',
+        ]),
+      );
+
+      for (var viewport in ['phone', 'computer']) {
+        var home = byId['site/home@$viewport']!;
+        expect(home.state, ComparedState.changed);
+        expect(home.label, 'Site · Home · $viewport');
+        expect(home.pixels!.changed, isTrue);
+        expect(home.texts!.added, ['Fresh coffee, all day long']);
+        expect(home.texts!.removed, ['Fresh coffee, every morning']);
+        expect(home.tree!.significant, isTrue);
+
+        expect(byId['site/about@$viewport']!.state, ComparedState.same);
+
+        var broken = byId['site/broken@$viewport']!;
+        expect(broken.state, ComparedState.failed);
+        expect(broken.note, 'answered 500: The menu is unavailable.');
+      }
+      expect(byId['email/welcome@email']!.state, ComparedState.same);
+
+      var home = byId['site/home@phone']!;
+      expect(cache.meta(home.shots!.head)!.width, 390);
+      expect(cache.readTree(home.shots!.head), isNotNull);
+    },
+  );
+
+  test('skips a package nothing it reads changed, listing its rows', () async {
+    var result = await runner(headRoot: head, baseRoot: head).run();
+    expect(result.rendered, 0);
+    expect(result.items, hasLength(7));
+    expect(result.items.map((item) => item.state).toSet(), {
+      ComparedState.skipped,
+    });
+  });
+
+  test('an input outside the imports is enough to run it', () async {
+    var changed = await _checkout(p.join(scratch.path, 'restyled'), dart);
+    var style = File(p.join(changed, 'web', 'style.css'));
+    style.writeAsStringSync(
+      style.readAsStringSync().replaceFirst('#fbf7f0', '#e0f0ff'),
+    );
+    var result = await runner(headRoot: changed, baseRoot: base).run();
+    expect(result.rendered, greaterThan(0));
+    expect(result.because.keys.single, 'web/style.css differs');
+    var about = result.items.firstWhere(
+      (item) => item.id == 'site/about@phone',
+    );
+    expect(about.state, ComparedState.changed);
+    expect(about.pixels!.changed, isTrue);
+    expect(about.texts, isNull);
+  });
+
+  test('a branch that adds pages compares them against nothing', () async {
+    var empty = Directory(p.join(scratch.path, 'none'))..createSync();
+    var result = await runner(headRoot: head, baseRoot: empty.path).run();
+    expect(result.note, isNull);
+    expect(result.items.map((item) => item.state).toSet(), {
+      ComparedState.added,
+    });
+  });
+}
+
+/// The fixture, copied to [path] and resolved there on its own.
+Future<String> _checkout(String path, String dart) async {
+  var fixture = p.normalize(
+    p.join(Directory.current.path, '..', 'fixtures', 'pages_site'),
+  );
+  for (var entity in Directory(fixture).listSync(recursive: true)) {
+    var relative = p.relative(entity.path, from: fixture);
+    if (relative.startsWith('.dart_tool') || entity is! File) continue;
+    var target = File(p.join(path, relative));
+    target.parent.createSync(recursive: true);
+    entity.copySync(target.path);
+  }
+  var pubspec = File(p.join(path, 'pubspec.yaml'));
+  pubspec.writeAsStringSync(
+    pubspec
+        .readAsStringSync()
+        .replaceFirst('resolution: workspace\n', '')
+        .replaceFirst(RegExp(r'dev_dependencies:\n(  .*\n)+'), ''),
+  );
+  var resolved = await Process.run(dart, [
+    'pub',
+    'get',
+    '--offline',
+  ], workingDirectory: path);
+  if (resolved.exitCode != 0) {
+    throw StateError('pub get failed in $path:\n${resolved.stderr}');
+  }
+  return path;
+}

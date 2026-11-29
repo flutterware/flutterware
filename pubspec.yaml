@@ -15,6 +15,7 @@ workspace:
   - fixtures/probe_app
   - fixtures/world_lab/app
   - fixtures/world_lab/server
+  - fixtures/pages_site
   - examples/brewline
   - web_demo
   - site

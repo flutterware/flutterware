@@ -1,0 +1,19 @@
+body {
+  font-family: Georgia, serif;
+  margin: 0;
+  padding: 24px;
+  background: #fbf7f0;
+  color: #2b2118;
+}
+
+h1 {
+  font-size: 32px;
+  margin: 0 0 12px;
+}
+
+.card {
+  border: 1px solid #d8cbb8;
+  border-radius: 8px;
+  padding: 16px;
+  background: white;
+}
