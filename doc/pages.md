@@ -33,12 +33,21 @@ void main() => Flutterware.configure((fw) {
 
 ## The command
 
-The command starts an HTTP server on a free port of `localhost`, prints one
-line with that port, and serves until its standard input closes:
+The command starts an HTTP server on a free port, prints one line with the
+address it serves at, and serves until its standard input closes:
 
 ```text
-fw-pages-port 51234
+fw-pages-origin http://[::1]:51234
 ```
+
+Bind a loopback address, such as `::1` or `127.0.0.1`, and print that
+address. `localhost` is both of them, and another program on the machine can
+hold the same port on the other one, such as a container's published port or
+another project's test server. flutterware could then reach that program
+instead of yours.
+
+A command that prints only its port, `fw-pages-port 51234`, is reached at
+`http://localhost:51234`.
 
 It then answers three kinds of request:
 
@@ -79,8 +88,12 @@ import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:my_server/pages.dart';
 
 Future<void> main() async {
-  var server = await shelf_io.serve(samplesHandler(), 'localhost', 0);
-  print('fw-pages-port ${server.port}');
+  var server = await shelf_io.serve(
+    samplesHandler(),
+    InternetAddress.loopbackIPv6,
+    0,
+  );
+  print('fw-pages-origin http://[::1]:${server.port}');
   await stdin.drain<void>();
   await server.close(force: true);
 }

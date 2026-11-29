@@ -53,7 +53,8 @@ class PagesServer {
 
   final Process _process;
 
-  /// `http://localhost:<port>`.
+  /// Where the command serves: the origin it printed, or
+  /// `http://localhost:<port>` for a port alone.
   final Uri origin;
 
   final _Tail _output;
@@ -64,10 +65,12 @@ class PagesServer {
   /// What the command printed, its last lines.
   String get output => _output.text;
 
-  /// Starts [argv] in [workingDirectory] and waits for its port line.
+  /// Starts [argv] in [workingDirectory] and waits for its origin or port
+  /// line, whichever it prints first.
   ///
-  /// Throws [PagesServerFailed] when the command exits first or prints no
-  /// port within [timeout], quoting what it printed.
+  /// Throws [PagesServerFailed] when the command exits first, prints an
+  /// origin that is not one, or prints neither line within [timeout], quoting
+  /// what it printed.
   static Future<PagesServer> start({
     required List<String> argv,
     required String workingDirectory,
@@ -89,12 +92,29 @@ class PagesServer {
       );
     }
     var output = _Tail();
-    var port = Completer<int>();
+    var command = argv.join(' ');
+    var served = Completer<Uri>();
     void line(String text) {
       output.add(text);
-      if (port.isCompleted) return;
-      var match = _portLine.firstMatch(text.trim());
-      if (match != null) port.complete(int.parse(match[1]!));
+      if (served.isCompleted) return;
+      var trimmed = text.trim();
+      if (_originLine.firstMatch(trimmed) case var match?) {
+        var origin = _origin(match[1]!);
+        if (origin != null) {
+          served.complete(origin);
+        } else {
+          served.completeError(
+            PagesServerFailed(
+              '`$command` printed "$trimmed", but "${match[1]}" is not an '
+              'origin such as http://[::1]:51234.',
+            ),
+          );
+        }
+      } else if (_portLine.firstMatch(trimmed) case var match?) {
+        served.complete(
+          Uri(scheme: 'http', host: 'localhost', port: int.parse(match[1]!)),
+        );
+      }
     }
 
     var drained = Future.wait([
@@ -112,37 +132,52 @@ class PagesServer {
           .catchError((_) {}),
     ]);
     var exited = drained.then((_) => process.exitCode);
-    var command = argv.join(' ');
     try {
-      var found =
+      var origin =
           await Future.any([
-            port.future,
-            exited.then<int>(
+            served.future,
+            exited.then<Uri>(
               (code) => throw PagesServerFailed(
                 '`$command` exited with code $code before printing '
-                '"$pagesPortLine <port>".${_quoted(output.text)}',
+                '$_lines.${_quoted(output.text)}',
               ),
             ),
           ]).timeout(
             timeout,
             onTimeout: () => throw PagesServerFailed(
-              '`$command` printed no "$pagesPortLine <port>" line in '
+              '`$command` printed no $_lines line in '
               '${timeout.inSeconds}s.${_quoted(output.text)}',
             ),
           );
-      return PagesServer._(
-        process,
-        Uri(scheme: 'http', host: 'localhost', port: found),
-        output,
-        exited,
-      );
+      return PagesServer._(process, origin, output, exited);
     } catch (_) {
       await _end(process, exited, timeout: const Duration(seconds: 2));
       rethrow;
     }
   }
 
+  static final _originLine = RegExp(
+    '^${RegExp.escape(pagesOriginLine)} (\\S+)\$',
+  );
   static final _portLine = RegExp('^${RegExp.escape(pagesPortLine)} (\\d+)\$');
+  static const _lines =
+      '"$pagesOriginLine <origin>" or "$pagesPortLine <port>"';
+
+  /// [text] as an origin, or null when it has a path, a query or anything
+  /// but `http`.
+  static Uri? _origin(String text) {
+    var uri = Uri.tryParse(text);
+    if (uri == null ||
+        uri.scheme != 'http' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return null;
+    }
+    return Uri(scheme: 'http', host: uri.host, port: uri.port);
+  }
 
   static String _quoted(String output) => output.trim().isEmpty
       ? ' It printed nothing.'

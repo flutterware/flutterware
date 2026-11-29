@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 10))
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutterware/comparison_report.dart';
@@ -12,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../test/support/dart_executable.dart';
+import '../test/support/stranger.dart';
 
 /// The pages half over two checkouts of `fixtures/pages_site`: the base as
 /// committed, and a head whose home page says something else.
@@ -43,20 +45,23 @@ void main() {
     scratch.deleteSync(recursive: true);
   });
 
-  PagesRunner runner({required String headRoot, required String baseRoot}) =>
-      PagesRunner(
-        spec: const PagesPackageSpec(
-          packagePath: '.',
-          serve: ScriptRun('tool/pages_server.dart'),
-          inputs: ['web/'],
-        ),
-        headRoot: headRoot,
-        baseRoot: baseRoot,
-        baseSha: 'base',
-        cache: cache,
-        dart: dart,
-        browser: browser,
-      );
+  PagesRunner runner({
+    required String headRoot,
+    required String baseRoot,
+    List<String> args = const [],
+  }) => PagesRunner(
+    spec: PagesPackageSpec(
+      packagePath: '.',
+      serve: ScriptRun('tool/pages_server.dart', args: args),
+      inputs: const ['web/'],
+    ),
+    headRoot: headRoot,
+    baseRoot: baseRoot,
+    baseSha: 'base',
+    cache: cache,
+    dart: dart,
+    browser: browser,
+  );
 
   test(
     'reports the changed sample, the same ones and the failing one',
@@ -135,6 +140,31 @@ void main() {
       "this checkout's pages command: tool/pages_server.dart does not exist",
     );
   });
+
+  test(
+    'a stranger on the same port of the other loopback is never asked',
+    () async {
+      var (:ours, :stranger) = await portBesideStranger();
+      addTearDown(stranger.close);
+      await ours.close(force: true);
+      var empty = Directory(p.join(scratch.path, 'nothing'))..createSync();
+      var result = await runner(
+        headRoot: head,
+        baseRoot: empty.path,
+        args: ['${stranger.port}'],
+      ).run();
+      expect(result.note, isNull);
+      expect(result.items, hasLength(7));
+      var home = result.items.firstWhere(
+        (item) => item.id == 'site/home@phone',
+      );
+      expect(
+        jsonEncode(cache.readTree(home.shots!.head)),
+        contains('Fresh coffee, all day long'),
+      );
+      expect(stranger.asked, isEmpty);
+    },
+  );
 
   test('a branch that adds pages compares them against nothing', () async {
     var empty = Directory(p.join(scratch.path, 'none'))..createSync();
