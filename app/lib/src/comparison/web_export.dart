@@ -201,8 +201,9 @@ class ComparisonWebExporter {
   }
 
   /// Encodes every frame the index names into the page and rewrites the
-  /// references in place: a preview row's cache keys become `shots/<key>.png`,
-  /// a scenario step's absolute frame paths become `frames/s<i>/<name>.png`.
+  /// references in place: a preview or page row's cache keys become
+  /// `shots/<key>.png`, a scenario step's absolute frame paths become
+  /// `frames/s<i>/<name>.png`.
   ///
   /// The rewrite is done on the JSON rather than on the model for the same
   /// reason the scenario export's is: this is the whole of it, and a page
@@ -239,8 +240,12 @@ class ComparisonWebExporter {
       return name;
     });
 
-    var previews = index['previews'] as Map<String, Object?>? ?? const {};
-    for (var item in previews['items'] as List? ?? const []) {
+    // Pages are filed in the shot cache exactly as previews are.
+    var pictured = [
+      for (var half in const ['previews', 'pages'])
+        ...(index[half] as Map?)?['items'] as List? ?? const [],
+    ];
+    for (var item in pictured) {
       var shots = (item as Map)['shots'] as Map?;
       if (shots == null) continue;
       // The keys stay in the file even when the pictures do not: they are what

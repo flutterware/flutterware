@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:flutterware/comparison_report.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:flutterware/plugins.dart' show pagesPluginId;
+
+import '../plugins/native/pages_core.dart';
 import '../plugins/native/previews_core.dart';
 import '../plugins/native/scenarios_core.dart';
 import '../plugins/worktree_session.dart';
@@ -16,6 +19,7 @@ import 'cancel.dart';
 import 'comparison_controller.dart';
 import 'last_run.dart';
 import 'last_run_store.dart';
+import 'pages_half.dart';
 import 'previews_side.dart';
 import 'runner.dart';
 import 'scenarios_runner.dart';
@@ -128,11 +132,19 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
   ScenariosCore? get _scenarios =>
       session.session.coreById(scenariosPluginId) as ScenariosCore?;
 
+  PagesCore? get _pages =>
+      session.session.coreById(pagesPluginId) as PagesCore?;
+
   @override
   bool get hasPreviews => _previewsPackages.isNotEmpty;
 
   @override
   bool get hasScenarios => _scenariosPackages.isNotEmpty;
+
+  @override
+  bool get hasPages => _pagesPackages.isNotEmpty;
+
+  List<String> get _pagesPackages => _pages?.packages ?? const [];
 
   List<String> get _previewsPackages => _previews?.packages ?? const [];
 
@@ -144,7 +156,9 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
   /// panel and `fw compare` write into the same `index.json`, so an id that
   /// means one thing here and another there is a deep link that lands
   /// nowhere.
-  bool get _qualify => {..._previewsPackages, ..._scenariosPackages}.length > 1;
+  bool get _qualify =>
+      {..._previewsPackages, ..._scenariosPackages, ..._pagesPackages}.length >
+      1;
 
   /// A package's path relative to the checkout top level.
   String _relative(String packageInWorktree) => p.relative(
@@ -363,6 +377,58 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
       Error.throwWithStackTrace(error, stack);
     }
     return ScenarioResults.merged(halves, elapsed: watch.elapsed);
+  }
+
+  @override
+  Future<ComparisonResult> runPages(
+    String baseRoot, {
+    required void Function(ComparedItem row) onRow,
+    void Function(String phase)? onProgress,
+    CancelToken? cancel,
+  }) async {
+    var packages = _pagesPackages;
+    if (packages.isEmpty) throw StateError('no package declares pages');
+    var qualify = _qualify;
+    var watch = Stopwatch()..start();
+    var browser = PageBrowserLease(onProgress: onProgress);
+    var results = <ComparisonResult>[];
+    var refusals = <String, String>{};
+    try {
+      for (var package in packages) {
+        if (packages.length > 1) onProgress?.call('pages in $package');
+        var spec = _pages!.specFor(package, checkoutPath: _relative(package));
+        if (spec == null) {
+          refusals[package] = 'its declaration has no `serve` this build reads';
+          continue;
+        }
+        var result = await PagesRunner(
+          spec: spec,
+          headRoot: topLevel,
+          baseRoot: baseRoot,
+          baseSha: base.sha,
+          cache: _cache,
+          dart: flutterSdk.dart,
+          browser: browser,
+          onItem: (row) => onRow(row.inPackage(package, qualify: qualify)),
+          onProgress: onProgress,
+          cancel: cancel,
+        ).run();
+        if (result.note case var note?) refusals[package] = note;
+        results.add(result.inPackage(package, qualify: qualify));
+      }
+    } finally {
+      await browser.close();
+    }
+    if (refusals.length == packages.length) {
+      throw ComparisonRefused(refusals.values.first);
+    }
+    return ComparisonResult.merged(
+      results,
+      baseSha: base.sha,
+      headRoot: topLevel,
+      elapsed: watch.elapsed,
+      refusals: refusals,
+    );
   }
 
   ComparisonRunner _previewsRunner(

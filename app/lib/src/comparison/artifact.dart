@@ -297,7 +297,7 @@ class ScenarioResults {
   };
 }
 
-/// Everything one comparison concluded, both halves, as one file.
+/// Everything one comparison concluded, every half, as one file.
 ///
 /// One artifact, not two. The GUI, an agent and a static page all read this
 /// rather than each computing their own, and a reader asking "did this branch
@@ -309,6 +309,7 @@ class ComparisonArtifact {
   const ComparisonArtifact({
     required this.previews,
     this.scenarios,
+    this.pages,
     this.narrowed = false,
     this.headCommit,
     this.at,
@@ -335,6 +336,10 @@ class ComparisonArtifact {
   /// and could not is present, with a [ScenarioResults.note].
   final ScenarioResults? scenarios;
 
+  /// Absent when the project declares no pages. A run that tried and could
+  /// not is present, with a [ComparisonResult.note].
+  final ComparisonResult? pages;
+
   /// Where HEAD sat when this ran, and when that was.
   ///
   /// Neither is a fact about the comparison; both are facts about *this*
@@ -354,7 +359,7 @@ class ComparisonArtifact {
   /// did.
   final bool narrowed;
 
-  /// Every row either half produced, counted by state.
+  /// Every row any half produced, counted by state.
   ///
   /// The header a reader wants first — one preview that broke and one scenario
   /// that broke is two broken things, and asking which half they came from is
@@ -365,6 +370,7 @@ class ComparisonArtifact {
       for (var item in previews.items) item.state,
       for (var item in scenarios?.items ?? const <ScenarioComparison>[])
         item.state,
+      for (var item in pages?.items ?? const <ComparedItem>[]) item.state,
     ]) {
       counts[state] = (counts[state] ?? 0) + 1;
     }
@@ -378,7 +384,7 @@ class ComparisonArtifact {
       if (!scenario.compared) scenario,
   ];
 
-  /// True when nothing either half looked at came out worse than [same].
+  /// True when nothing any half looked at came out worse than [same].
   bool get clean => !counts.keys.any(
     (state) => state != ComparedState.same && state != ComparedState.skipped,
   );
@@ -391,7 +397,8 @@ class ComparisonArtifact {
     'at': ?at?.toUtc().toIso8601String(),
     'ms':
         previews.elapsed.inMilliseconds +
-        (scenarios?.elapsed.inMilliseconds ?? 0),
+        (scenarios?.elapsed.inMilliseconds ?? 0) +
+        (pages?.elapsed.inMilliseconds ?? 0),
     'counts': {
       for (var state in ComparedState.values)
         if ((counts[state] ?? 0) > 0) state.name: counts[state],
@@ -410,6 +417,7 @@ class ComparisonArtifact {
     'timings': ?clock?.timings.toJson(),
     'previews': previews.toJson(),
     'scenarios': ?scenarios?.toJson(),
+    'pages': ?pages?.toJson(),
   };
 
   /// Writes the artifact, creating its directory.
@@ -422,3 +430,23 @@ class ComparisonArtifact {
     return file;
   }
 }
+
+/// Why [artifact]'s verdict is incomplete, or null when it is whole — the
+/// exit-code question, asked of the writer's shape.
+///
+/// The rule itself is the published [verdictGapOf], deliberately: `fw
+/// compare`'s exit code, the compare reply an agent reads and a consumer's
+/// script over `index.json` may not answer this question differently, which
+/// is the same argument `rankComparedFindings` makes. What is
+/// local here is only pulling the note and the states out of the artifact.
+String? verdictGap(ComparisonArtifact artifact) => verdictGapOf(
+  scenariosNote: artifact.scenarios?.note,
+  previewsNote: artifact.previews.note,
+  pagesNote: artifact.pages?.note,
+  scenarioStates:
+      artifact.scenarios?.items.map((item) => item.state) ?? const [],
+  previewStates: artifact.previews.items.map((item) => item.state),
+  pageStates: artifact.pages?.items.map((item) => item.state) ?? const [],
+  inconclusiveScenarios: artifact.notCompared.length,
+  narrowed: artifact.narrowed,
+);

@@ -35,7 +35,7 @@ Key stopButtonKey(String id) => ValueKey('changes.stop.$id');
 const filesTabId = 'files';
 
 /// Every tab id, so a reader of the address can tell a tab from a file path.
-const comparisonTabIds = {filesTabId, 'previews', 'scenarios'};
+const comparisonTabIds = {filesTabId, 'previews', 'scenarios', 'pages'};
 
 /// `fw:///worktrees/<worktree>/changes` — what this branch did.
 ///
@@ -736,7 +736,8 @@ class _HalfView extends StatelessWidget {
   Widget _verdict() => ComparisonVerdict.ofHalf(half);
 
   Widget _rows(BuildContext context) => switch (half.kind) {
-    ComparisonHalfKind.previews => PreviewsTab(
+    // A page is one picture per row, as a preview is.
+    ComparisonHalfKind.previews || ComparisonHalfKind.pages => PreviewsTab(
       half: half,
       store: controller.environment.shotStore,
       settle: settle,

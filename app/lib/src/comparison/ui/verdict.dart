@@ -101,7 +101,7 @@ class ComparisonVerdict extends StatelessWidget {
   /// single channel.
   static ComparisonVerdict ofHalf(ComparisonHalf half) {
     var findings = switch (half.kind) {
-      ComparisonHalfKind.previews => [
+      ComparisonHalfKind.previews || ComparisonHalfKind.pages => [
         for (var row in half.rows)
           if (row.state.isFinding) row,
       ],
@@ -140,18 +140,30 @@ class ComparisonVerdict extends StatelessWidget {
                 scenario: scenario,
               ),
         ],
+        ComparisonHalfKind.pages => [
+          for (var row in half.rows)
+            if (row.state.isFinding)
+              ComparedFinding(
+                id: row.id,
+                half: ComparedHalfKind.pages,
+                state: row.state,
+                page: row,
+              ),
+        ],
       },
       screenUnit: switch (half.kind) {
         ComparisonHalfKind.previews => 'entry',
         ComparisonHalfKind.scenarios => 'flow',
+        ComparisonHalfKind.pages => 'page',
       },
       unit: switch (half.kind) {
         ComparisonHalfKind.previews => 'entry',
         ComparisonHalfKind.scenarios => 'step',
+        ComparisonHalfKind.pages => 'page',
       },
       newCount: switch (half.previousFindingIds) {
         var previous? => switch (half.kind) {
-          ComparisonHalfKind.previews =>
+          ComparisonHalfKind.previews || ComparisonHalfKind.pages =>
             half.rows
                 .where(
                   (row) => row.state.isFinding && !previous.contains(row.id),

@@ -379,8 +379,7 @@ class _FindingRow extends StatelessWidget {
   final bool framed;
   final void Function(String tab, String id) onOpen;
 
-  String get _tab =>
-      finding.half == ComparedHalfKind.previews ? 'previews' : 'scenarios';
+  String get _tab => finding.half.name;
 
   /// The scenario's face: the step its picture is taken from.
   ///
@@ -388,7 +387,7 @@ class _FindingRow extends StatelessWidget {
   /// showed only what the flow says would show nothing at all. The same choice
   /// the mosaic makes — [scenarioFace].
   ComparedItem? get _face => switch (finding) {
-    ComparedFinding(:var preview?) => preview,
+    ComparedFinding(:var item?) => item,
     ComparedFinding(:var scenario?) =>
       scenarioFace(scenario) ??
           // A stand-in for a branch only one run has: no step of the flow is a
@@ -467,9 +466,7 @@ class _FindingRow extends StatelessWidget {
                       ),
                       const Gap(FwSpacing.sm),
                       switch (finding) {
-                        ComparedFinding(:var preview?) => StateChip.item(
-                          preview,
-                        ),
+                        ComparedFinding(:var item?) => StateChip.item(item),
                         ComparedFinding(:var scenario?) => StateChip.of(
                           scenario,
                         ),

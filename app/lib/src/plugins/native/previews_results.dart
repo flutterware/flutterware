@@ -879,6 +879,7 @@ class ComparisonCompareResult implements PluginResult {
     this.export,
     this.report,
     this.scenariosNote,
+    this.pagesNote,
     this.verdictGap,
   });
 
@@ -888,7 +889,7 @@ class ComparisonCompareResult implements PluginResult {
   /// The merge base it resolved to.
   final String baseSha;
 
-  /// Every row by state, both halves merged: `{"changed": 2, "skipped": 9}`.
+  /// Every row by state, every half merged: `{"changed": 2, "skipped": 9}`.
   /// One preview that broke and one scenario that broke is two broken things;
   /// which half they came from is the second question, and the findings below
   /// answer it.
@@ -943,6 +944,10 @@ class ComparisonCompareResult implements PluginResult {
   /// with no scenarios.
   final String? scenariosNote;
 
+  /// Why the pages half has nothing to say, when it has nothing to say — a
+  /// pages command that never printed its port, quoting what it printed.
+  final String? pagesNote;
+
   /// Why the verdict is incomplete, when it is — the sentence `fw compare`
   /// exits 1 on, and the published reader's own `verdictGap`, so an agent and
   /// a script over `index.json` read the same answer. When present, the
@@ -972,10 +977,11 @@ class ComparisonFinding {
     this.deltasDropped = 0,
   });
 
-  /// The entry id, or the scenario id for a flow.
+  /// The entry id, the scenario id for a flow, or `<sample>@<viewport>` for
+  /// a page.
   final String id;
 
-  /// `previews` or `scenarios`.
+  /// `previews`, `scenarios` or `pages`.
   final String half;
 
   /// `broke`, `failed`, `wasBroken`, `added`, `removed` or `changed` —

@@ -35,7 +35,7 @@ bool causesHide(Iterable<ChangeCause> causes, ComparedItem item) {
       facts.every((fact) => causes.any((cause) => cause._facts.contains(fact)));
 }
 
-/// A finding's name across both halves.
+/// A finding's name across every half.
 String causeFindingKey(ComparedFinding finding) =>
     '${finding.half.name}/${finding.id}';
 
@@ -91,9 +91,9 @@ List<ChangeCause> sharedCauses(Iterable<ComparedFinding> findings) {
   return (words: widest?.words ?? own.first.words, more: own.length - 1);
 }
 
-/// The entry, or the flow's changed steps.
+/// The entry or page, or the flow's changed steps.
 List<ComparedItem> _changed(ComparedFinding finding) => [
-  ?finding.preview,
+  ?finding.item,
   for (var step in finding.scenario?.items ?? const <ComparedItem>[])
     if (isComparedFinding(step.state)) step,
 ];
