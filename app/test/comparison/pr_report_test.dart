@@ -679,6 +679,36 @@ void main() {
     expect(comment, contains(r'- \_Frame put around a widget (2 of 2)'));
   });
 
+  test('a long text changed near its end is said where it changed', () {
+    const text =
+        'Your order is ready at the counter, and we will keep it warm for you.';
+    var report = writePrReport(
+      artifact: ComparisonArtifact(
+        previews: previews([
+          for (var name in ['menu', 'cart'])
+            ComparedItem(
+              id: 'demo/$name.dart#$name',
+              state: ComparedState.changed,
+              texts: TextChannel(
+                added: [text.replaceFirst('for you', 'for an hour')],
+                removed: const [text],
+              ),
+            ),
+        ]),
+      ),
+      cache: cache,
+      against: 'master',
+      directory: p.join(temp.path, 'report'),
+    );
+
+    const change =
+        '“… counter, and we will keep it warm for you.” changed to '
+        '“… counter, and we will keep it warm for an hour.”';
+    var comment = File(report.commentPath).readAsStringSync();
+    expect(comment, contains('- $change (2 of 2)'));
+    expect(comment, contains('| $change |'));
+  });
+
   test('the folded summary says when the mosaic is a cap', () {
     var items = <ComparedItem>[];
     for (var index = 0; index < mosaicRowCap + 4; index++) {

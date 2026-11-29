@@ -1,3 +1,12 @@
+## Unreleased
+
+- Comparison: a changed text is cut around the change, in the pull-request
+  comment, the compare reply and the page's findings. A long text that changed
+  near its end used to read as the same text twice:
+  `“Your order is ready at the counter, and we will…” changed to “Your order is ready at the counter, and we will…”`.
+  It now reads
+  `“… counter, and we will keep it warm for you.” changed to “… counter, and we will keep it warm for an hour.”`.
+
 ## 0.7.0
 
 - Rendering moved to a separate package, `flutterware_render`, added from git.
