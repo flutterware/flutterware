@@ -93,6 +93,9 @@ dependencies:
       ref: master
   pub_semver:
   pubspec_parse:
+  # Photographs the pages a project serves, for `fw compare`, in the Chrome
+  # pinned in `lib/src/pages/page_browser.dart`.
+  puppeteer:
   shelf:
   shelf_router:
   shelf_web_socket:
@@ -141,10 +144,6 @@ dev_dependencies:
   # `MockPlatformInterfaceMixin`, which is how a fake is allowed past
   # `PlatformInterface.verify`.
   plugin_platform_interface:
-  # The compiled web demo, opened in a real browser by
-  # `integration_test/web_demo_test.dart`. puppeteer fetches its own Chrome
-  # into `.dart_tool/puppeteer/` on first use.
-  puppeteer:
   shelf_static:
   test:
 # For information on the generic Dart part of this file, see the

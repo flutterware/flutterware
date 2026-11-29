@@ -1,3 +1,5 @@
+import 'package:flutterware/plugins.dart' show pagesPluginId;
+
 import '../native_plugin.dart';
 import '../registry.dart';
 import 'assets_plugin.dart';
@@ -7,6 +9,7 @@ import 'dev_stack_plugin.dart';
 import 'icon_plugin.dart';
 import 'lints_core.dart';
 import 'lints_plugin.dart';
+import 'pages_plugin.dart';
 import 'run_plugin.dart';
 import 'server_plugin.dart';
 import 'renders_plugin.dart';
@@ -44,4 +47,5 @@ PluginRegistry buildNativeRegistry() => PluginRegistry({
   translationsPluginId: panelFor<TranslationsCore>(TranslationsPlugin.new),
   lintsPluginId: panelFor<LintsCore>(LintsPlugin.new),
   worldsPluginId: panelFor<WorldsCore>(WorldsPlugin.new),
+  pagesPluginId: panelFor<PagesCore>(PagesPlugin.new),
 });

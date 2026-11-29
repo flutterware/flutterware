@@ -1,9 +1,10 @@
 # Comparison
 
 See what a branch changed on screen before you merge it. `fw compare` renders
-your [previews](previews.md) and replays your [scenarios](scenarios.md) on
-both your branch and its base, then reports every screen that moved: the
-pixels, the widget tree, the visible text and the events the app recorded.
+your [previews](previews.md), replays your [scenarios](scenarios.md) and
+photographs your server's [pages](pages.md) on both your branch and its base,
+then reports every screen that moved: the pixels, the widget tree, the visible
+text and the events the app recorded.
 
 There are no golden files to keep up to date and nothing to approve. Both
 sides are built from git when you ask, so the base is always the real base.
@@ -27,6 +28,10 @@ Entries whose code the branch didn't touch are skipped without being
 rendered, so a branch that changed no widget code finishes almost at once.
 A scenario only your branch has is replayed on your branch, so its screens are
 in the report.
+
+Pages are a third tab, one row per sample and viewport, such as
+`site/home@phone`. A page's tree is its accessibility tree.
+[Pages](pages.md) says how to serve them.
 
 The result lands in an `index.json` (its path is printed last) and on the
 **Changes** screen of the studio, beside the diff. Each changed screen shows
@@ -52,9 +57,9 @@ Clicking a changed scenario in that list opens the step it pictures. On a step,
 **Next change** and **Previous change** (the double arrows) skip the steps that
 did not change.
 
-On the previews and scenarios tabs, click a channel such as `pixels` to list
-only what changed there, and click it again to list everything. **Filter** hides
-a channel instead.
+On the previews, scenarios and pages tabs, click a channel such as `pixels` to
+list only what changed there, and click it again to list everything.
+**Filter** hides a channel instead.
 
 When most of the rows share one change, a line above the list names it. **Hide
 same pictures** takes off the rows that have the same picture and show no other
@@ -75,9 +80,13 @@ and how many other steps changed, or the change in words. When nothing looks dif
 ## In CI
 
 `fw compare` exits 1 only when a side produced no answer at all, for example
-when the base doesn't build. Changed screens don't fail it: a branch is
-supposed to change things. To gate on changes, read `index.json`;
-`package:flutterware/comparison_report.dart` reads it, typed.
+when the base doesn't build or a pages command never printed its port. Changed
+screens don't fail it: a branch is supposed to change things. To gate on
+changes, read `index.json`; `package:flutterware/comparison_report.dart` reads
+it, typed.
+
+With pages, cache the Chrome the first run downloads (see
+[Pages](pages.md#chrome)) so each run doesn't fetch it again.
 
 ## Reference
 

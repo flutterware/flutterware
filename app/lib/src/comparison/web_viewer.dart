@@ -86,7 +86,9 @@ class ViewerHistory {
 /// way the pull-request comment's heading words it, so the link and the page
 /// agree.
 String comparisonPageTitle(ComparisonIndex index) {
-  var words = verdictWords(_looks(index.previewItems, index.scenarios));
+  var words = verdictWords(
+    _looks([...index.previewItems, ...index.pageItems], index.scenarios),
+  );
   var gap = index.verdictGap;
   var verdict = words.isNotEmpty
       ? words
@@ -100,14 +102,14 @@ String comparisonPageTitle(ComparisonIndex index) {
   return '$verdict — ${head}against ${index.against}';
 }
 
-/// Each finding of [previews] and [scenarios] as its state and whether its
-/// pictures are the same — counted rather than ranked, since the header asks
-/// from inside a build.
+/// Each finding of [items] (previews and pages) and [scenarios] as its state
+/// and whether its pictures are the same — counted rather than ranked, since
+/// the header asks from inside a build.
 Iterable<({ComparedState state, bool samePicture})> _looks(
-  List<ComparedItem> previews,
+  List<ComparedItem> items,
   List<ScenarioComparison> scenarios,
 ) => [
-  for (var item in previews)
+  for (var item in items)
     if (isComparedFinding(item.state))
       (state: item.state, samePicture: hasSamePicture(item)),
   for (var scenario in scenarios)
@@ -128,7 +130,7 @@ Iterable<({ComparedState state, bool samePicture})> _looks(
 (String tab, String? selected)? parseViewerFragment(String fragment) {
   var slash = fragment.indexOf('/');
   var tab = slash < 0 ? fragment : fragment.substring(0, slash);
-  if (tab != 'previews' && tab != 'scenarios' && tab != 'findings') {
+  if (!const {'previews', 'scenarios', 'pages', 'findings'}.contains(tab)) {
     return null;
   }
   if (slash < 0) return (tab, null);
@@ -157,10 +159,11 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
   /// The shared change the findings tab is narrowed to.
   final _cause = ValueNotifier<String?>(null);
 
-  /// The two halves the tabs draw, filled once from the file. [HalfStage.done]
+  /// The halves the tabs draw, filled once from the file. [HalfStage.done]
   /// from the start: the run this page shows already happened.
   ComparisonHalf? _previews;
   ComparisonHalf? _scenarios;
+  ComparisonHalf? _pages;
 
   String _tab = 'previews';
 
@@ -289,6 +292,8 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
         ComparisonHalfKind.scenarios,
         stage: HalfStage.done,
       )..scenarios.addAll(index.scenarios);
+      _pages = ComparisonHalf(ComparisonHalfKind.pages, stage: HalfStage.done)
+        ..rows.addAll(index.pageItems);
       // Findings first unless the link named a place. It is the answer to
       // the question a reader arrives with, and it is empty exactly when
       // there is no such question — in which case the halves are what is left
@@ -300,6 +305,8 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
             ? 'previews'
             : index.scenarios.isNotEmpty
             ? 'scenarios'
+            : index.pageItems.isNotEmpty
+            ? 'pages'
             : 'findings';
         // Written, so the address bar is a link to the tab the page chose.
         // Only here: an address that named a place is left naming it, drawn
@@ -340,6 +347,7 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
       if (index.previewItems.isNotEmpty) 'previews',
       if (index.scenarios.isNotEmpty || index.scenariosNote != null)
         'scenarios',
+      if (index.pageItems.isNotEmpty || index.pagesHalf?.note != null) 'pages',
     ];
 
     return Scaffold(
@@ -383,7 +391,18 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
         message: index.scenariosNote ?? 'No scenarios were compared.',
       );
     }
-    var half = tab == 'previews' ? _previews! : _scenarios!;
+    if (tab == 'pages' && index.pageItems.isEmpty) {
+      return EmptyState(
+        icon: Icons.web_outlined,
+        title: 'Not compared',
+        message: index.pagesHalf?.note ?? 'No pages were compared.',
+      );
+    }
+    var half = switch (tab) {
+      'previews' => _previews!,
+      'pages' => _pages!,
+      _ => _scenarios!,
+    };
     // Rebuilt on the half's own notification, the way the panel's host
     // rebuilds it. A tab hears its half too, but only to reload its frames: a
     // rule toggled here filtered nothing until something else happened to
@@ -395,7 +414,7 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
         // What it narrows or hides is session-scoped in the panel as well, and
         // this page's session is the browser tab.
         var header = ComparisonVerdict.ofHalf(half);
-        return tab == 'previews'
+        return tab != 'scenarios'
             ? PreviewsTab(
                 half: half,
                 store: _store,
@@ -425,11 +444,12 @@ class _ComparisonWebViewerState extends State<ComparisonWebViewer> {
     _cause.dispose();
     _previews?.dispose();
     _scenarios?.dispose();
+    _pages?.dispose();
     super.dispose();
   }
 }
 
-/// A receipt, then `[ findings ][ previews ][ scenarios ]  · chips ·`.
+/// A receipt, then `[ findings ][ previews ][ scenarios ][ pages ]  · chips ·`.
 ///
 /// The changes panel's strip, without the files tab — an exported page has no
 /// git to read, so the file diff stays where the repository is — over a line
@@ -465,8 +485,14 @@ class _Header extends StatelessWidget {
     var states = <ComparedState, int>{};
     var samePicture = 0;
     for (var row in _looks(
-      selected == 'scenarios' ? const [] : index.previewItems,
-      selected == 'previews' ? const [] : index.scenarios,
+      [
+        if (selected == 'findings' || selected == 'previews')
+          ...index.previewItems,
+        if (selected == 'findings' || selected == 'pages') ...index.pageItems,
+      ],
+      selected == 'findings' || selected == 'scenarios'
+          ? index.scenarios
+          : const [],
     )) {
       if (row.samePicture) {
         samePicture++;
@@ -512,6 +538,7 @@ class _Header extends StatelessWidget {
                     'findings' => 'Findings',
                     'previews' => 'Previews',
                     'scenarios' => 'Scenarios',
+                    'pages' => 'Pages',
                     _ => tab,
                   },
                   selected: tab == selected,
@@ -550,8 +577,12 @@ class _Receipt extends StatelessWidget {
     var packages = {
       ...index.previewsHalf.packages,
       ...?index.scenariosHalf?.packages,
+      ...?index.pagesHalf?.packages,
     };
-    var compared = index.previewItems.length + index.scenarios.length;
+    var compared =
+        index.previewItems.length +
+        index.scenarios.length +
+        index.pageItems.length;
     var receipt = _line(context, compared, packages);
     if (index.caveats.isEmpty) return receipt;
     // Under the receipt, in the page's own voice: what the pull-request comment

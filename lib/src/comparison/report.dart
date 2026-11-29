@@ -19,7 +19,7 @@ const comparisonReportFile = 'index.json';
 /// different machinery and a row from one is not interchangeable with a row
 /// from the other — but the *counts* merge, because "did this branch break
 /// anything" is a question about the branch.
-enum ComparedHalfKind { previews, scenarios }
+enum ComparedHalfKind { previews, scenarios, pages }
 
 /// Which of a report's frames were written beside it.
 ///
@@ -170,6 +170,7 @@ class ComparedFinding {
     this.note,
     this.preview,
     this.scenario,
+    this.page,
     this.package,
   });
 
@@ -192,13 +193,21 @@ class ComparedFinding {
   /// The whole flow, when [half] is [ComparedHalfKind.scenarios] — its
   /// steps, its branches and its frames.
   final ScenarioComparison? scenario;
+
+  /// The pages row, when [half] is [ComparedHalfKind.pages]: one sample at
+  /// one viewport.
+  final ComparedItem? page;
+
+  /// The row a finding of either single-picture half carries: [preview] or
+  /// [page]. Null for a scenario.
+  ComparedItem? get item => preview ?? page;
 }
 
 /// Whether [state] is worth a reader's attention.
 bool isComparedFinding(ComparedState state) =>
     state != ComparedState.same && state != ComparedState.skipped;
 
-/// Every row worth attention, worst first, both halves merged.
+/// Every row worth attention, worst first, every half merged.
 ///
 /// One ranking, however many surfaces ask for it. `ComparedState` is declared
 /// worst-first, so ranking is a sort — and doing it here rather than at each
@@ -207,6 +216,7 @@ bool isComparedFinding(ComparedState state) =>
 List<ComparedFinding> rankComparedFindings({
   List<ComparedItem> previews = const [],
   List<ScenarioComparison> scenarios = const [],
+  List<ComparedItem> pages = const [],
 }) =>
     <ComparedFinding>[
       for (var item in previews)
@@ -227,6 +237,16 @@ List<ComparedFinding> rankComparedFindings({
             state: scenario.state,
             package: scenario.package,
             scenario: scenario,
+          ),
+      for (var item in pages)
+        if (isComparedFinding(item.state))
+          ComparedFinding(
+            id: item.id,
+            half: ComparedHalfKind.pages,
+            state: item.state,
+            note: item.note,
+            package: item.package,
+            page: item,
           ),
     ]..sort(
       (a, b) => a.state.index == b.state.index
@@ -285,8 +305,10 @@ List<ComparedFinding> rankComparedFindings({
 String? verdictGapOf({
   String? scenariosNote,
   String? previewsNote,
+  String? pagesNote,
   Iterable<ComparedState> scenarioStates = const [],
   Iterable<ComparedState> previewStates = const [],
+  Iterable<ComparedState> pageStates = const [],
   int inconclusiveScenarios = 0,
   bool narrowed = false,
 }) {
@@ -302,6 +324,9 @@ String? verdictGapOf({
   if (previewsNote case var note?) {
     return 'the previews half produced no verdict — ${note.split('\n').first}';
   }
+  if (pagesNote case var note?) {
+    return 'the pages half produced no verdict — ${note.split('\n').first}';
+  }
   if (narrowed) return null;
   if (inconclusiveScenarios > 0 &&
       !scenarioStates.any(
@@ -311,7 +336,8 @@ String? verdictGapOf({
         '$inconclusiveScenarios replayed scenarios were inconclusive';
   }
   return _uniformGap('scenario', 'scenarios', scenarioStates) ??
-      _uniformGap('previews', 'entries', previewStates);
+      _uniformGap('previews', 'entries', previewStates) ??
+      _uniformGap('pages', 'pages', pageStates);
 }
 
 /// A state a scenario gets without being replayed: it exists on one side.
@@ -320,7 +346,7 @@ bool _settledUnrun(ComparedState state) =>
 
 /// The gap sentence for a half whose rows all carry one no-verdict state, or
 /// null for one that compared anything at all — one copy of both the
-/// predicates and the wording, so the two halves cannot drift apart.
+/// predicates and the wording, so the halves cannot drift apart.
 String? _uniformGap(String half, String unit, Iterable<ComparedState> s) {
   var states = s.toList();
   if (states.isEmpty) return null;
@@ -472,7 +498,9 @@ class ComparisonTimings {
 /// [name] is one of a small vocabulary: `checkout`, `previews.plan`,
 /// `previews.compile`, `previews.render`, `previews.compare`,
 /// `scenarios.plan`, `scenarios.replay`, `scenarios.alone`,
-/// `scenarios.compare`, `scenarios.filing`, `viewer`, `export`, `report`, `sweep`. A reader meeting
+/// `scenarios.compare`, `scenarios.filing`, `pages.plan`, `pages.browser`,
+/// `pages.serve`, `pages.capture`, `pages.compare`, `viewer`, `export`,
+/// `report`, `sweep`. A reader meeting
 /// a name it does not know should show it rather than drop it.
 class ComparisonPhase {
   const ComparisonPhase({
@@ -532,6 +560,8 @@ class ComparisonIndex {
     this.timings,
     this.previewsHalf = const ComparedHalf(),
     this.scenariosHalf,
+    this.pagesHalf,
+    this.pageItems = const [],
     this.export,
     this.report,
   });
@@ -616,8 +646,15 @@ class ComparisonIndex {
   /// and could not is present, with a [ComparedHalf.note].
   final ComparedHalf? scenariosHalf;
 
+  /// Absent when the project declares no pages. A half that tried and could
+  /// not is present, with a [ComparedHalf.note].
+  final ComparedHalf? pagesHalf;
+
   final List<ComparedItem> previewItems;
   final List<ScenarioComparison> scenarios;
+
+  /// One row per sample and viewport, `site/home@phone`.
+  final List<ComparedItem> pageItems;
 
   /// The exported page's directory, when `fw compare --json` named one.
   ///
@@ -646,6 +683,7 @@ class ComparisonIndex {
     var base = json['base'] as String? ?? '';
     var previews = json['previews'] as Map<String, Object?>? ?? const {};
     var scenarios = json['scenarios'] as Map<String, Object?>?;
+    var pages = json['pages'] as Map<String, Object?>?;
     return ComparisonIndex(
       version: version,
       base: base,
@@ -676,6 +714,11 @@ class ComparisonIndex {
       scenariosHalf: scenarios == null
           ? null
           : ComparedHalf.fromJson(scenarios),
+      pagesHalf: pages == null ? null : ComparedHalf.fromJson(pages),
+      pageItems: [
+        for (var item in pages?['items'] as List? ?? const [])
+          ComparedItem.fromJson((item as Map).cast<String, Object?>()),
+      ],
       previewItems: [
         for (var item in previews['items'] as List? ?? const [])
           ComparedItem.fromJson((item as Map).cast<String, Object?>()),
@@ -691,9 +734,12 @@ class ComparisonIndex {
     );
   }
 
-  /// Every row worth attention, worst first, both halves merged.
-  List<ComparedFinding> get findings =>
-      rankComparedFindings(previews: previewItems, scenarios: scenarios);
+  /// Every row worth attention, worst first, every half merged.
+  List<ComparedFinding> get findings => rankComparedFindings(
+    previews: previewItems,
+    scenarios: scenarios,
+    pages: pageItems,
+  );
 
   /// True when nothing either half looked at came out worse than `same` — the
   /// gate, in one word.
@@ -702,7 +748,8 @@ class ComparisonIndex {
   /// building a ranked list of rows to throw it away is the wrong price.
   bool get ok =>
       !previewItems.any((item) => isComparedFinding(item.state)) &&
-      !scenarios.any((scenario) => isComparedFinding(scenario.state));
+      !scenarios.any((scenario) => isComparedFinding(scenario.state)) &&
+      !pageItems.any((item) => isComparedFinding(item.state));
 
   /// Why this comparison's verdict is incomplete, or null when it is whole —
   /// [verdictGapOf], asked of this file.
@@ -716,8 +763,10 @@ class ComparisonIndex {
   String? get verdictGap => verdictGapOf(
     scenariosNote: scenariosNote,
     previewsNote: previewsHalf.note,
+    pagesNote: pagesHalf?.note,
     scenarioStates: scenarios.map((scenario) => scenario.state),
     previewStates: previewItems.map((item) => item.state),
+    pageStates: pageItems.map((item) => item.state),
     inconclusiveScenarios: notCompared.length,
     narrowed: narrowed,
   );
@@ -732,7 +781,7 @@ class ComparisonIndex {
       if (!scenario.compared) scenario,
   ];
 
-  /// Findings across both halves, worst first — the header's chips.
+  /// Findings across every half, worst first — the header's chips.
   ///
   /// Counted rather than built, for the same reason [ok] is scanned: the
   /// exported page reads this from inside a `build`, and [findings] allocates
@@ -742,6 +791,7 @@ class ComparisonIndex {
     for (var state in [
       for (var item in previewItems) item.state,
       for (var scenario in scenarios) scenario.state,
+      for (var item in pageItems) item.state,
     ]) {
       if (isComparedFinding(state)) {
         counts[state] = (counts[state] ?? 0) + 1;

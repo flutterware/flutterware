@@ -19,6 +19,13 @@ void main() {
     );
   });
 
+  test('a page row, as the PR comment escapes it', () {
+    expect(parseViewerFragment('pages/site%2Fhome%40phone'), (
+      'pages',
+      'site/home@phone',
+    ));
+  });
+
   test('anything that does not start with a tab is not an address', () {
     expect(parseViewerFragment(''), isNull);
     expect(parseViewerFragment('files'), isNull);

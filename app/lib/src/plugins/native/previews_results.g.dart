@@ -195,6 +195,7 @@ Map<String, dynamic> _$ComparisonCompareResultToJson(
   'export': ?instance.export,
   'report': ?instance.report,
   'scenariosNote': ?instance.scenariosNote,
+  'pagesNote': ?instance.pagesNote,
   'verdictGap': ?instance.verdictGap,
 };
 

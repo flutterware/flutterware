@@ -55,7 +55,7 @@ bool scenarioHasSamePicture(ScenarioComparison scenario) =>
 /// when one shows the change — see [unseenChannels].
 List<String> findingUnseenChannels(ComparedFinding finding) =>
     switch (finding) {
-      ComparedFinding(:var preview?) => unseenChannels(preview),
+      ComparedFinding(:var item?) => unseenChannels(item),
       ComparedFinding(:var scenario?) => scenarioUnseenChannels(scenario),
       _ => const [],
     };
@@ -85,7 +85,7 @@ SplitByLook<ScenarioComparison> splitScenarios(
   change: (scenario) => _pictureChange(scenario.items),
 );
 
-/// [splitItems] over the findings of both halves.
+/// [splitItems] over the findings of every half.
 SplitByLook<ComparedFinding> splitFindings(
   Iterable<ComparedFinding> findings,
 ) => _split(
@@ -93,7 +93,7 @@ SplitByLook<ComparedFinding> splitFindings(
   samePicture: (finding) => findingUnseenChannels(finding).isNotEmpty,
   state: (finding) => finding.state,
   change: (finding) =>
-      _pictureChange([?finding.preview, ...?finding.scenario?.items]),
+      _pictureChange([?finding.item, ...?finding.scenario?.items]),
 );
 
 /// The largest share of a frame any of [items] repainted.

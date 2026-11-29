@@ -986,7 +986,6 @@ final _tools = <String, String?>{};
 /// The same PATH the tool is then spawned with — see [terminalEnvironment] —
 /// so what is found here is what runs. Resolved to an absolute path anyway,
 /// so the command a reader sees names the executable that ran.
-@visibleForTesting
 Future<String?> lookUpTool(String name) async {
   if (_tools.containsKey(name)) return _tools[name];
   var environment = await terminalEnvironment();

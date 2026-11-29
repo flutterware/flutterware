@@ -14,10 +14,11 @@ import 'runner.dart';
 import 'shot_cache.dart';
 import 'shot_store.dart';
 
-/// Which half of a comparison, where both are spelled the same way.
+/// Which half of a comparison, where every half is spelled the same way.
 enum ComparisonHalfKind {
   previews,
-  scenarios;
+  scenarios,
+  pages;
 
   String get label => name;
 }
@@ -175,6 +176,7 @@ class ComparisonHalf extends ChangeNotifier {
   /// What the run concluded, once it has.
   ComparisonResult? previewsResult;
   ScenarioResults? scenarioResults;
+  ComparisonResult? pagesResult;
 
   bool get isRunning => _stage == HalfStage.running;
 
@@ -182,7 +184,8 @@ class ComparisonHalf extends ChangeNotifier {
   bool get isBusy =>
       _stage == HalfStage.preparing || _stage == HalfStage.running;
 
-  bool get hasRun => previewsResult != null || scenarioResults != null;
+  bool get hasRun =>
+      previewsResult != null || scenarioResults != null || pagesResult != null;
 
   /// Findings on this half alone — a tab badge's number.
   int get findingCount =>
@@ -214,6 +217,7 @@ class ComparisonHalf extends ChangeNotifier {
     lastRun = null;
     previewsResult = null;
     scenarioResults = null;
+    pagesResult = null;
     rows.clear();
     scenarios.clear();
     pending.clear();
@@ -314,6 +318,7 @@ abstract interface class ComparisonEnvironment {
 
   bool get hasPreviews;
   bool get hasScenarios;
+  bool get hasPages;
 
   /// Where the frames a comparison rendered are filed.
   ///
@@ -350,6 +355,13 @@ abstract interface class ComparisonEnvironment {
     void Function(String phase)? onProgress,
     CancelToken? cancel,
   });
+
+  Future<ComparisonResult> runPages(
+    String baseRoot, {
+    required void Function(ComparedItem row) onRow,
+    void Function(String phase)? onProgress,
+    CancelToken? cancel,
+  });
 }
 
 /// Owns one worktree's comparison. Nothing runs on its own: building the
@@ -373,9 +385,14 @@ class ComparisonController extends ChangeNotifier {
       scenarios = ComparisonHalf(
         ComparisonHalfKind.scenarios,
         stage: environment.hasScenarios ? HalfStage.idle : HalfStage.undeclared,
+      ),
+      pages = ComparisonHalf(
+        ComparisonHalfKind.pages,
+        stage: environment.hasPages ? HalfStage.idle : HalfStage.undeclared,
       ) {
     previews.addListener(notifyListeners);
     scenarios.addListener(notifyListeners);
+    pages.addListener(notifyListeners);
     _restored = _restore();
   }
 
@@ -383,6 +400,7 @@ class ComparisonController extends ChangeNotifier {
 
   final ComparisonHalf previews;
   final ComparisonHalf scenarios;
+  final ComparisonHalf pages;
 
   /// The base checkout, once it exists.
   String? baseRoot;
@@ -399,13 +417,16 @@ class ComparisonController extends ChangeNotifier {
   /// state awaits this instead of pumping.
   Future<void> get restored => _restored;
 
-  ComparisonHalf halfFor(ComparisonHalfKind kind) =>
-      kind == ComparisonHalfKind.previews ? previews : scenarios;
+  ComparisonHalf halfFor(ComparisonHalfKind kind) => switch (kind) {
+    ComparisonHalfKind.previews => previews,
+    ComparisonHalfKind.scenarios => scenarios,
+    ComparisonHalfKind.pages => pages,
+  };
 
-  /// Both halves, in tab order, skipping the ones this project does not
+  /// Every half, in tab order, skipping the ones this project does not
   /// declare. A tab that would always say "no previews here" should not exist.
   List<ComparisonHalf> get declared => [
-    for (var half in [previews, scenarios])
+    for (var half in [previews, scenarios, pages])
       if (half.stage != HalfStage.undeclared) half,
   ];
 
@@ -570,6 +591,29 @@ class ComparisonController extends ChangeNotifier {
             ran: results.ran,
             note: results.note,
           );
+        case ComparisonHalfKind.pages:
+          var result = await environment.runPages(
+            root,
+            onRow: (row) {
+              if (!_disposed) half.add(row);
+            },
+            onProgress: (phase) {
+              if (!_disposed) half.setProgress(phase);
+            },
+            cancel: cancel,
+          );
+          if (_disposed) return;
+          half.pagesResult = result;
+          half.lastRun = LastComparison(
+            at: DateTime.now(),
+            baseSha: result.baseSha,
+            against: environment.baseLabel,
+            headCommit: environment.headCommit,
+            elapsed: watch.elapsed,
+            items: result.items,
+            rendered: result.rendered,
+            note: result.note,
+          );
       }
       half
         ..progress = null
@@ -621,13 +665,26 @@ class ComparisonController extends ChangeNotifier {
   /// Asks [kind]'s run to stop at its next seam. The rows it has stay up.
   void stop(ComparisonHalfKind kind) => _cancels[kind]?.cancel();
 
-  /// Both halves as one file, once at least one of them has run.
+  /// Every half as one file, once the previews half or the pages half has
+  /// run.
   ComparisonArtifact? get artifact {
-    var result = previews.previewsResult;
+    var pagesResult = pages.pagesResult;
+    var result =
+        previews.previewsResult ??
+        (pagesResult == null
+            ? null
+            : ComparisonResult(
+                items: const [],
+                baseSha: pagesResult.baseSha,
+                headRoot: pagesResult.headRoot,
+                elapsed: Duration.zero,
+                rendered: 0,
+              ));
     if (result == null) return null;
     return ComparisonArtifact(
       previews: result,
       scenarios: scenarios.scenarioResults,
+      pages: pagesResult,
       caveats: comparisonCaveats(
         previews: result,
         scenarios: scenarios.scenarioResults,
@@ -663,6 +720,7 @@ class ComparisonController extends ChangeNotifier {
     }
     previews.dispose();
     scenarios.dispose();
+    pages.dispose();
     super.dispose();
   }
 }

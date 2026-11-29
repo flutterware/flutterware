@@ -1,0 +1,15 @@
+name: pages_site
+description: A small server whose pages and email the pages comparison is tested on.
+publish_to: none
+
+environment:
+  sdk: ^3.13.0-0
+
+resolution: workspace
+
+dependencies:
+  shelf:
+
+dev_dependencies:
+  flutterware:
+    path: ../..

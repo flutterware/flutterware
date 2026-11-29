@@ -2,14 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutterware/comparison_report.dart';
+import 'package:flutterware/plugins.dart' show pagesPluginId;
 // ignore: implementation_imports
 import 'package:flutterware/src/comparison/channels.dart' show idsNamedIn;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
+import '../plugins/native/pages_core.dart';
 import '../plugins/native/previews_core.dart';
 import '../plugins/native/previews_results.dart';
 import '../plugins/native/scenarios_core.dart';
+import '../plugins/plugin_core.dart';
 import '../session/session.dart';
 import '../utils/base_href.dart';
 import '../utils/flutter_sdk.dart';
@@ -17,6 +20,7 @@ import '../utils/run_dir.dart';
 import 'artifact.dart';
 import 'host_facts.dart';
 import 'base_checkout.dart';
+import 'pages_half.dart';
 import 'base_ref.dart';
 import 'pr_report.dart';
 import 'phase_clock.dart';
@@ -137,15 +141,16 @@ class CompareOutcome {
 /// anything is rendered, and only then does a guest start.
 ///
 /// Refusals throw [CompareException]. Progress lines go to [onProgress]; the
-/// halves land in [onPreviews] and [onScenarios] as they complete, because the
-/// previews half is the fast one and a caller that waits for both shows a
-/// report where it could have shown a wait.
+/// halves land in [onPreviews], [onScenarios] and [onPages] as they complete,
+/// because the previews half is the fast one and a caller that waits for all
+/// of them shows a report where it could have shown a wait.
 Future<CompareOutcome> runComparison({
   required Session session,
   CompareOptions options = const CompareOptions(),
   void Function(String line)? onProgress,
   void Function(ComparisonResult result)? onPreviews,
   void Function(ScenarioResults results)? onScenarios,
+  void Function(ComparisonResult result)? onPages,
 }) async {
   // The page's viewer compiles beside the comparison rather than after it —
   // see [ComparisonWebExporter.prebuild] — and is stopped if the comparison
@@ -165,6 +170,7 @@ Future<CompareOutcome> runComparison({
       onProgress: onProgress,
       onPreviews: onPreviews,
       onScenarios: onScenarios,
+      onPages: onPages,
     );
   } catch (_) {
     await exporter?.cancel();
@@ -179,33 +185,40 @@ Future<CompareOutcome> _runComparison({
   void Function(String line)? onProgress,
   void Function(ComparisonResult result)? onPreviews,
   void Function(ScenarioResults results)? onScenarios,
+  void Function(ComparisonResult result)? onPages,
 }) async {
-  PreviewsCore core;
-  try {
-    core = session.requireCore(uiCatalogPluginId) as PreviewsCore;
-  } on SessionException catch (e) {
-    throw CompareException('$e');
-  }
-  var previewsPackages = wantedPackages(core.packages, options.packages);
-  var scenariosCore = _scenariosCore(session);
+  var core = _core<PreviewsCore>(session, uiCatalogPluginId);
+  var previewsPackages = wantedPackages(
+    core?.packages ?? const [],
+    options.packages,
+  );
+  var scenariosCore = _core<ScenariosCore>(session, scenariosPluginId);
   var scenariosPackages = wantedPackages(
     scenariosCore?.comparablePackages ?? const [],
     options.packages,
   );
-  if (previewsPackages.isEmpty && scenariosPackages.isEmpty) {
+  var pagesCore = _core<PagesCore>(session, pagesPluginId);
+  var pagesPackages = wantedPackages(
+    pagesCore?.packages ?? const [],
+    options.packages,
+  );
+  if (previewsPackages.isEmpty &&
+      scenariosPackages.isEmpty &&
+      pagesPackages.isEmpty) {
     throw CompareException(
       options.packages.isEmpty
-          ? 'no package declares previews or scenarios, so there is nothing '
-                'to compare.'
+          ? 'no package declares previews, scenarios or pages, so there is '
+                'nothing to compare.'
           : 'no package matching ${options.packages.join(', ')} declares '
-                'previews or scenarios.',
+                'previews, scenarios or pages.',
     );
   }
   // Whether a row's id carries the package that declared it. Asked of the
   // **whole comparison** rather than of one half, so that one artifact does
   // not hold qualified previews ids beside bare scenario ones — see
   // [comparedIdIn].
-  var qualify = {...previewsPackages, ...scenariosPackages}.length > 1;
+  var qualify =
+      {...previewsPackages, ...scenariosPackages, ...pagesPackages}.length > 1;
 
   // The two sides are two *checkouts*, not two package directories: a base
   // checkout mirrors the whole worktree, so a package has to be named
@@ -293,7 +306,7 @@ Future<CompareOutcome> _runComparison({
       side: PreviewsSide(
         flutterSdkRoot: sdk.root,
         packagePath: relative(packageInWorktree),
-        root: core.rootFor(packageInWorktree),
+        root: core!.rootFor(packageInWorktree),
         previewAnnotations: core.previewAnnotationsFor(packageInWorktree),
         canvases: core.canvasesFor(packageInWorktree),
         projectClock: core.host.projectClock,
@@ -325,7 +338,7 @@ Future<CompareOutcome> _runComparison({
     elapsed: watch.elapsed,
     refusals: refusals,
   );
-  onPreviews?.call(result);
+  if (previewsPackages.isNotEmpty) onPreviews?.call(result);
 
   var scenarios = await _compareScenarios(
     session: session,
@@ -344,16 +357,36 @@ Future<CompareOutcome> _runComparison({
   );
   if (scenarios != null) onScenarios?.call(scenarios);
 
+  var pages = await _comparePages(
+    session: session,
+    core: pagesCore,
+    packages: pagesPackages,
+    relative: relative,
+    top: top,
+    baseRoot: checkout.path,
+    baseSha: base.sha,
+    only: options.entries,
+    cache: shotCache,
+    qualify: qualify,
+    jobs: jobs,
+    clock: clock,
+    onProgress: onProgress,
+  );
+  if (pages != null) onPages?.call(pages);
+
   // Read from the first package compared: a pin lives at the top of a
   // repository far more often than beside one of its packages, and the walk
   // up from any of them reaches it.
-  var pinned = relative([...previewsPackages, ...scenariosPackages].first);
+  var pinned = relative(
+    [...previewsPackages, ...scenariosPackages, ...pagesPackages].first,
+  );
   // Written once both halves are in. The artifact is the whole verdict, so a
   // file holding only the previews would be a file that answers "did this
   // branch break anything" wrongly.
   var artifact = ComparisonArtifact(
     previews: result,
     scenarios: scenarios,
+    pages: pages,
     caveats: comparisonCaveats(
       previews: result,
       scenarios: scenarios,
@@ -545,33 +578,16 @@ List<String> wantedPackages(List<String> declared, List<String> asked) =>
           if (asked.contains(package)) package,
       ];
 
-ScenariosCore? _scenariosCore(Session session) {
+/// The core declared as [id], or null when the project does not use it: the
+/// artifact then says nothing about that half rather than saying it has no
+/// rows, which are different claims.
+C? _core<C extends PluginCore>(Session session, String id) {
   try {
-    return session.requireCore(scenariosPluginId) as ScenariosCore;
+    return session.requireCore(id) as C;
   } on SessionException {
-    // No scenarios plugin at all: the artifact says nothing about scenarios
-    // rather than saying there are none, which are different claims.
     return null;
   }
 }
-
-/// Why [artifact]'s verdict is incomplete, or null when it is whole — the
-/// exit-code question, asked of the writer's shape.
-///
-/// The rule itself is the published [verdictGapOf], deliberately: `fw
-/// compare`'s exit code, the compare reply an agent reads and a consumer's
-/// script over `index.json` may not answer this question differently, which
-/// is the same argument `rankComparedFindings` already makes below. What is
-/// local here is only pulling the note and the states out of the artifact.
-String? verdictGap(ComparisonArtifact artifact) => verdictGapOf(
-  scenariosNote: artifact.scenarios?.note,
-  previewsNote: artifact.previews.note,
-  scenarioStates:
-      artifact.scenarios?.items.map((item) => item.state) ?? const [],
-  previewStates: artifact.previews.items.map((item) => item.state),
-  inconclusiveScenarios: artifact.notCompared.length,
-  narrowed: artifact.narrowed,
-);
 
 /// The `compare` action, as the previews core invokes it.
 ///
@@ -634,6 +650,7 @@ Future<ComparisonCompareResult> runCompareAction({
   var ranked = rankComparedFindings(
     previews: artifact.previews.items,
     scenarios: artifact.scenarios?.items ?? const [],
+    pages: artifact.pages?.items ?? const [],
   );
 
   var report = outcome.report;
@@ -655,9 +672,10 @@ Future<ComparisonCompareResult> runCompareAction({
             half: finding.half.name,
             state: finding.state.name,
             note: finding.note,
-            delta: finding.preview == null
-                ? _scenarioDelta(finding.scenario!)
-                : _pixelsDelta(finding.preview!),
+            delta: switch (finding.item) {
+              var item? => _pixelsDelta(item),
+              null => _scenarioDelta(finding.scenario!),
+            },
             deltas: [
               for (var row in deltas.take(_maxDeltasPerFinding))
                 _wireDelta(row),
@@ -672,6 +690,7 @@ Future<ComparisonCompareResult> runCompareAction({
     export: outcome.exported?.output,
     report: report == null ? null : p.dirname(report.commentPath),
     scenariosNote: artifact.scenarios?.note,
+    pagesNote: artifact.pages?.note,
     verdictGap: verdictGap(artifact),
   );
 }
@@ -744,8 +763,8 @@ ComparisonDelta _wireDelta(FoldedDelta row) => ComparisonDelta(
 /// the channels. Flattening both to the same faceted list is what lets a
 /// reader filter a comparison without first asking which half a row is in.
 List<ChannelDelta> _deltasOf(ComparedFinding finding) => [
-  if (finding.preview case var preview?)
-    ...preview.deltas.map(_shortPath)
+  if (finding.item case var item?)
+    ...item.deltas.map(_shortPath)
   else
     for (var step in finding.scenario?.items ?? const <ComparedItem>[])
       if (isComparedFinding(step.state)) ...step.deltas.map(_shortPath),
@@ -952,4 +971,73 @@ Future<ScenarioResults> _comparePackageScenarios({
       // takes what is left.
     }
   }
+}
+
+/// The pages half of a comparison: each package's samples, served by each
+/// checkout and photographed in one browser.
+///
+/// Null when the project declares no pages.
+Future<ComparisonResult?> _comparePages({
+  required Session session,
+  required PagesCore? core,
+  required List<String> packages,
+  required String Function(String packageInWorktree) relative,
+  required String top,
+  required String baseRoot,
+  required String baseSha,
+  required List<String> only,
+  required ShotCache cache,
+  required bool qualify,
+  required int jobs,
+  required PhaseClock clock,
+  void Function(String line)? onProgress,
+}) async {
+  if (core == null || packages.isEmpty) return null;
+  var watch = Stopwatch()..start();
+  var browser = PageBrowserLease(onProgress: onProgress, clock: clock);
+  var results = <ComparisonResult>[];
+  var refusals = <String, String>{};
+  var current = packages.first;
+  try {
+    for (var package in packages) {
+      current = package;
+      if (packages.length > 1) onProgress?.call('Pages in $package…');
+      var spec = core.specFor(package, checkoutPath: relative(package));
+      if (spec == null) {
+        refusals[package] = 'its declaration has no `serve` this build reads';
+        continue;
+      }
+      var result = await PagesRunner(
+        spec: spec,
+        headRoot: top,
+        baseRoot: baseRoot,
+        baseSha: baseSha,
+        cache: cache,
+        dart: session.workspace.flutterSdk.dart,
+        browser: browser,
+        only: only.isEmpty ? null : idsNamedIn(package, only),
+        jobs: jobs,
+        clock: clock.within(package, qualify: qualify),
+        onProgress: onProgress,
+      ).run();
+      if (result.note case var note?) {
+        onProgress?.call('pages: ${note.split('\n').first}');
+        refusals[package] = note;
+      }
+      results.add(result.inPackage(package, qualify: qualify));
+    }
+  } on Exception catch (e) {
+    // Most often the browser, which would not download or start: this
+    // package and the ones after it are not compared.
+    refusals[current] = 'could not be photographed: $e';
+  } finally {
+    await browser.close();
+  }
+  return ComparisonResult.merged(
+    results,
+    baseSha: baseSha,
+    headRoot: top,
+    elapsed: watch.elapsed,
+    refusals: refusals,
+  );
 }

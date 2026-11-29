@@ -232,20 +232,28 @@ const fwCommands = [
         'compare [--base=<ref>] [--package=<path>] [--entry=<id>] '
         '[--export[=<dir>]] [--frames=all|changed] [--base-href=<path>] '
         '[--report=<dir>] [--jobs=<n>] [--json]',
-    summary: "compare this worktree's previews and scenarios with its base",
+    summary:
+        "compare this worktree's previews, scenarios and pages with its base",
     details:
-        'Renders previews and replays scenarios on the base and on this\n'
-        'worktree, then compares them: pixels, widget tree and visible text.\n'
-        'There are no golden files to approve; both sides are computed from\n'
-        'git when you run it. Entries the branch cannot have changed are\n'
-        'skipped without rendering, so a branch that touched no preview\n'
-        'finishes in milliseconds.\n'
+        'Renders previews, replays scenarios and photographs pages on the\n'
+        'base and on this worktree, then compares them: pixels, widget tree\n'
+        'and visible text. There are no golden files to approve; both sides\n'
+        'are computed from git when you run it. Entries the branch cannot\n'
+        'have changed are skipped without rendering, so a branch that touched\n'
+        'no preview finishes in milliseconds.\n'
+        '\n'
+        "Pages are what a `Pages` declaration serves: each package's pages\n"
+        'command runs in both checkouts, and every sample is photographed in\n'
+        'Chrome for Testing at each of its viewports. The first comparison\n'
+        'with pages on a machine downloads that Chrome into the user cache.\n'
+        'A row is `<sample>@<viewport>`; its tree is the accessibility tree.\n'
         '\n'
         'The result is written to `index.json` (its path prints last) and\n'
         'shown on the Changes screen in the GUI.\n'
         '\n'
-        'Exits 1 when the previews or the scenarios produced no result: the\n'
-        'harness would not build or, on a run not narrowed with `--entry`,\n'
+        'Exits 1 when the previews, the scenarios or the pages produced no\n'
+        'result: the harness would not build, a pages command never printed\n'
+        'its port or, on a run not narrowed with `--entry`,\n'
         'every row failed on both sides or every row failed on the base side.\n'
         'Differences do not change the exit code: a branch that changed\n'
         'pictures still exits 0, and so does a run narrowed with `--entry` to\n'
@@ -679,6 +687,7 @@ class FwCli {
           // and a wait.
           onPreviews: json ? null : printPreviews,
           onScenarios: json ? null : printScenarios,
+          onPages: json ? null : printPages,
         );
       } on CompareException catch (e) {
         return fail('$e');
@@ -753,6 +762,37 @@ class FwCli {
       'in ${result.elapsed.inMilliseconds}ms',
     );
     _printBecause(result.because, unit: 'entry', plural: 'entries');
+  }
+
+  /// The pages half, in a terminal: a row per sample and viewport, and the
+  /// note first, as the scenario half prints its own.
+  @visibleForTesting
+  void printPages(ComparisonResult result) {
+    if (result.note case var note?) {
+      out.writeln('  pages: ${note.replaceAll('\n', '\n    ')}');
+    }
+    for (var item in result.items) {
+      if (item.state == ComparedState.same ||
+          item.state == ComparedState.skipped) {
+        continue;
+      }
+      out.writeln(
+        '  ${item.state.name.padRight(10)} ${item.id}'
+        '${item.note == null ? '' : '  — ${item.note}'}',
+      );
+      for (var text in item.texts?.removed.take(2) ?? const <String>[]) {
+        out.writeln('             - $text');
+      }
+      for (var text in item.texts?.added.take(2) ?? const <String>[]) {
+        out.writeln('             + $text');
+      }
+    }
+    out.writeln(
+      '${result.items.length} pages, ${result.rendered} photographed, '
+      '${result.countOf(ComparedState.skipped)} skipped '
+      'in ${result.elapsed.inMilliseconds}ms',
+    );
+    _printBecause(result.because, unit: 'package', plural: 'packages');
   }
 
   /// Why the skip rule could not answer what it could not answer.

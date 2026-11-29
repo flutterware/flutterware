@@ -78,6 +78,9 @@ class RecordedComparisonEnvironment implements ComparisonEnvironment {
   @override
   bool get hasScenarios => index.scenariosHalf != null;
 
+  @override
+  bool get hasPages => index.pagesHalf != null;
+
   /// Never read — every picture comes from [shotStore] — but the interface
   /// names a cache, and a path that is not there is the honest one.
   @override
@@ -111,6 +114,19 @@ class RecordedComparisonEnvironment implements ComparisonEnvironment {
             note: half.note,
           ),
         },
+        ComparisonHalfKind.pages => switch (index.pagesHalf) {
+          null => null,
+          var half => LastComparison(
+            at: index.at ?? pinnedClockOrigin,
+            baseSha: index.base,
+            against: index.against,
+            headCommit: index.headCommit,
+            elapsed: Duration(milliseconds: half.ms),
+            items: index.pageItems,
+            rendered: half.worked,
+            note: half.note,
+          ),
+        },
       };
 
   @override
@@ -136,6 +152,14 @@ class RecordedComparisonEnvironment implements ComparisonEnvironment {
     String baseRoot, {
     required void Function(ScenarioComparison scenario) onScenario,
     void Function(int total, List<String> toAnswer)? onPlan,
+    void Function(String phase)? onProgress,
+    CancelToken? cancel,
+  }) => throw StateError('A recording compares nothing.');
+
+  @override
+  Future<ComparisonResult> runPages(
+    String baseRoot, {
+    required void Function(ComparedItem row) onRow,
     void Function(String phase)? onProgress,
     CancelToken? cancel,
   }) => throw StateError('A recording compares nothing.');

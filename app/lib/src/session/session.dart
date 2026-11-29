@@ -21,6 +21,7 @@ import '../plugins/native/assets_core.dart';
 import '../plugins/native/dependencies_core.dart';
 import '../plugins/native/dev_stack_core.dart';
 import '../plugins/native/lints_core.dart';
+import '../plugins/native/pages_core.dart';
 import '../plugins/native/run_core.dart';
 import '../plugins/native/server_core.dart';
 import '../plugins/native/renders_core.dart';
@@ -644,6 +645,7 @@ PluginCoreRegistry defaultCoreRegistry() => PluginCoreRegistry({
   translationsPluginId: translationsCoreFactory,
   lintsPluginId: lintsCoreFactory,
   worldsPluginId: worldsCoreFactory,
+  pagesPluginId: pagesCoreFactory,
 });
 
 class SessionException implements Exception {

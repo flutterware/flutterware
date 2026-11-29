@@ -1,9 +1,9 @@
 /// What a comparison wrote down, typed — the reader for `index.json`.
 ///
 /// Every `fw compare` writes its whole verdict to `index.json`: every preview
-/// entry and every scenario step, each with what the four channels found —
-/// pixels, widget tree, visible texts, app events — and where its two frames
-/// are. This library reads that back so a project's `tool/` script — a
+/// entry, every scenario step and every page, each with what the four
+/// channels found — pixels, widget tree, visible texts, app events — and where
+/// its two frames are. A page's tree is its accessibility tree. This library reads that back so a project's `tool/` script — a
 /// pull-request gate, a screenshot uploader, a custom comment — is a few lines
 /// over typed classes rather than a map walk written once per project:
 ///
@@ -12,7 +12,7 @@
 /// * [ComparisonIndex.fromJson] takes the file, or the object `fw compare
 ///   --json` prints, when only the verdict is wanted.
 /// * [ComparisonIndex.findings] is the verdict in the order a reader wants it:
-///   worst first, both halves merged, the rows that are neither `same` nor
+///   worst first, every half merged, the rows that are neither `same` nor
 ///   `skipped`. [ComparisonIndex.ok] is the gate.
 /// * [ComparisonIndex.verdictGap] says when there is no verdict to gate on —
 ///   a harness that would not build, a half of nothing but both-sides

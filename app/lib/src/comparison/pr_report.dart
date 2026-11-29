@@ -275,20 +275,15 @@ String _channelList(List<String> channels) => channels.length < 2
 /// Every finding in the order the page lists them: what looks different first,
 /// then what has the same picture.
 List<_Finding> _findings(ComparisonArtifact artifact) {
-  var split = splitFindings(
-    rankComparedFindings(
-      previews: artifact.previews.items,
-      scenarios: artifact.scenarios?.items ?? const [],
-    ),
-  );
+  var split = splitFindings(_ranked(artifact));
   return [
     for (var finding in [...split.different, ...split.samePicture])
-      if (finding.preview case var item?)
+      if (finding.item case var item?)
         _Finding(
           source: finding,
           id: finding.id,
           label: item.label,
-          tab: 'previews',
+          tab: finding.half.name,
           state: finding.state,
           delta: _delta(item),
           item: item,
@@ -298,6 +293,13 @@ List<_Finding> _findings(ComparisonArtifact artifact) {
         _flowFinding(finding),
   ];
 }
+
+List<ComparedFinding> _ranked(ComparisonArtifact artifact) =>
+    rankComparedFindings(
+      previews: artifact.previews.items,
+      scenarios: artifact.scenarios?.items ?? const [],
+      pages: artifact.pages?.items ?? const [],
+    );
 
 _Finding _flowFinding(ComparedFinding finding) {
   var scenario = finding.scenario!;
@@ -728,13 +730,15 @@ String _comment(
   var skipped = counts[ComparedState.skipped] ?? 0;
   var elapsed =
       artifact.previews.elapsed +
-      (artifact.scenarios?.elapsed ?? Duration.zero);
+      (artifact.scenarios?.elapsed ?? Duration.zero) +
+      (artifact.pages?.elapsed ?? Duration.zero);
   // Which packages, when there is more than one to name — a comparison that
   // covered three of a repository's four is a different receipt from one that
   // covered everything, and the row ids alone do not add up to that.
   var packages = {
     ...artifact.previews.packages,
     ...?artifact.scenarios?.packages,
+    ...?artifact.pages?.packages,
   };
   // The skip clause only when the skip rule answered anything: a cold CI run
   // printing "0 skipped" is noise wearing a number.
@@ -752,15 +756,7 @@ String _comment(
   // not build leaves no rows, and no rows read as "nothing changed" — the
   // silence a `note` exists to break. The comment used to print that silence
   // as a pass, which is the one thing a pull-request gate must never do.
-  var gap = verdictGapOf(
-    scenariosNote: artifact.scenarios?.note,
-    previewsNote: artifact.previews.note,
-    scenarioStates:
-        artifact.scenarios?.items.map((item) => item.state) ?? const [],
-    previewStates: artifact.previews.items.map((item) => item.state),
-    inconclusiveScenarios: artifact.notCompared.length,
-    narrowed: artifact.narrowed,
-  );
+  var gap = verdictGap(artifact);
   // Under the heading, whatever it says: a caveat qualifies a clean verdict as
   // much as a red one — "nothing changed" over a tree the base read another
   // way is the sentence a reader most needs the reason for.
@@ -843,12 +839,7 @@ String _comment(
     }
     // What the branch did, before the pictures of where: one change shows up
     // on every screen it touches.
-    var causes = sharedCauses(
-      rankComparedFindings(
-        previews: artifact.previews.items,
-        scenarios: artifact.scenarios?.items ?? const [],
-      ),
-    );
+    var causes = sharedCauses(_ranked(artifact));
     if (causes.isNotEmpty) {
       buffer.writeln('**Shared changes**\n');
       for (var cause in causes.take(_causesInComment)) {

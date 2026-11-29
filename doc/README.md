@@ -17,6 +17,7 @@ code. The guides link into it rather than repeat it.
 | [Translations](translations.md) | Every key in every language, with a picture of where each string appears. |
 | [Scenario replay](scenario_replay.md) | A web page that shows any step of your scenarios, live, with a translator's drafts in place. |
 | [Comparison](comparison.md) | What a branch changed on screen, against its base, as a page for the pull request. |
+| [Pages](pages.md) | The HTML pages and emails your server renders, photographed on both sides of a comparison. |
 
 ## The running app
 

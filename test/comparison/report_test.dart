@@ -247,6 +247,84 @@ void main() {
     );
   });
 
+  group('the pages half', () {
+    Map<String, Object?> withPages(
+      List<Map<String, Object?>> items, {
+      String? note,
+    }) => {
+      'version': comparisonReportVersion,
+      'base': 'abc123def456',
+      'previews': {'rendered': 0, 'items': <Object?>[]},
+      'pages': {'rendered': items.length, 'note': ?note, 'items': items},
+    };
+
+    test('its rows are findings of their own half', () {
+      var index = ComparisonIndex.fromJson(
+        withPages([
+          {'id': 'site/home@phone', 'state': 'changed', 'label': 'Home'},
+          {'id': 'site/about@phone', 'state': 'same'},
+        ]),
+      );
+      expect(index.pagesHalf?.worked, 2);
+      expect(index.pageItems.map((item) => item.id), [
+        'site/home@phone',
+        'site/about@phone',
+      ]);
+      var finding = index.findings.single;
+      expect(finding.half, ComparedHalfKind.pages);
+      expect(finding.page?.label, 'Home');
+      expect(finding.item, same(finding.page));
+      expect(finding.preview, isNull);
+      expect(index.ok, isFalse);
+      expect(index.findingCounts, {ComparedState.changed: 1});
+    });
+
+    test('a file without the key has no pages half', () {
+      var index = ComparisonIndex.fromJson({
+        'version': comparisonReportVersion,
+        'base': 'abc123def456',
+        'previews': {'rendered': 0, 'items': <Object?>[]},
+      });
+      expect(index.pagesHalf, isNull);
+      expect(index.pageItems, isEmpty);
+    });
+
+    test('a pages command that never served is a gap', () {
+      var index = ComparisonIndex.fromJson(
+        withPages(
+          const [],
+          note: 'server: printed no "fw-pages-port <port>" line',
+        ),
+      );
+      expect(
+        index.verdictGap,
+        'the pages half produced no verdict — '
+        'server: printed no "fw-pages-port <port>" line',
+      );
+    });
+
+    test('every page failing on both sides is a gap, one failing is not', () {
+      expect(
+        ComparisonIndex.fromJson(
+          withPages([
+            {'id': 'a@phone', 'state': 'failed'},
+            {'id': 'b@phone', 'state': 'failed'},
+          ]),
+        ).verdictGap,
+        'the pages half produced no verdict — all 2 pages failed on both sides',
+      );
+      expect(
+        ComparisonIndex.fromJson(
+          withPages([
+            {'id': 'a@phone', 'state': 'failed'},
+            {'id': 'b@phone', 'state': 'same'},
+          ]),
+        ).verdictGap,
+        isNull,
+      );
+    });
+  });
+
   // The reader-side twin of `fw compare`'s exit code: a job gating on the
   // file has to reach the same conclusion the command did, from the same
   // rule — `ok` alone cannot separate "51 environmental failures, no
