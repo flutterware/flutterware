@@ -8,7 +8,6 @@ import 'package:flutterware/src/comparison/channels.dart' show idsNamedIn;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
-import '../pages/pages_server.dart';
 import '../plugins/native/pages_core.dart';
 import '../plugins/native/previews_core.dart';
 import '../plugins/native/previews_results.dart';
@@ -998,8 +997,10 @@ Future<ComparisonResult?> _comparePages({
   var browser = PageBrowserLease(onProgress: onProgress, clock: clock);
   var results = <ComparisonResult>[];
   var refusals = <String, String>{};
+  var current = packages.first;
   try {
     for (var package in packages) {
+      current = package;
       if (packages.length > 1) onProgress?.call('Pages in $package…');
       var spec = core.specFor(package, checkoutPath: relative(package));
       if (spec == null) {
@@ -1025,11 +1026,10 @@ Future<ComparisonResult?> _comparePages({
       }
       results.add(result.inPackage(package, qualify: qualify));
     }
-  } on PagesServerFailed catch (e) {
-    refusals[packages.first] = '$e';
   } on Exception catch (e) {
-    // The browser that would not start is every package's answer.
-    refusals[packages.first] = 'the browser did not start: $e';
+    // Most often the browser, which would not download or start: this
+    // package and the ones after it are not compared.
+    refusals[current] = 'could not be photographed: $e';
   } finally {
     await browser.close();
   }
