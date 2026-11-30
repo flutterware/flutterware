@@ -2,8 +2,12 @@ import 'first_party.dart' show StackRun, ScriptRun;
 import 'package.dart';
 import 'plugin.dart';
 
-/// The line a pages command prints once it serves, followed by its port:
-/// `fw-pages-port 51234`.
+/// The line a pages command prints once it serves, followed by the origin it
+/// serves at: `fw-pages-origin http://[::1]:51234`.
+const pagesOriginLine = 'fw-pages-origin';
+
+/// The short form of [pagesOriginLine], followed by a port alone:
+/// `fw-pages-port 51234`, read as `http://localhost:51234`.
 const pagesPortLine = 'fw-pages-port';
 
 /// Where a pages command lists its samples.
@@ -58,9 +62,14 @@ class PagesPackage extends PluginPackage {
   /// directory: `StackRun.script('tool/pages_server.dart')`, or
   /// `StackRun.command([...])` for a server in any language.
   ///
-  /// It starts an HTTP server on a free port of localhost and prints
-  /// `fw-pages-port <port>` on a line of its own ([pagesPortLine]). It serves
-  /// until its standard input closes, then exits.
+  /// It starts an HTTP server on a free port of a loopback address and prints
+  /// that address on a line of its own: `fw-pages-origin http://[::1]:51234`
+  /// ([pagesOriginLine]). Bind an address, such as
+  /// `InternetAddress.loopbackIPv6`, rather than `localhost`: `localhost` is
+  /// both `127.0.0.1` and `::1`, and another process may hold the same port on
+  /// the other one and answer in the server's place. `fw-pages-port <port>`
+  /// ([pagesPortLine]) is read as `http://localhost:<port>`. It serves until
+  /// its standard input closes, then exits.
   ///
   /// `GET /index.json` lists the samples:
   ///
