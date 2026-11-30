@@ -51,6 +51,51 @@ void registerRenders(RenderHost host) {
 [`package:pdf`](https://pub.dev/packages/pdf), and a document can include a
 widget captured as SVG.
 
+## A document of designed pages
+
+When each page of a document is designed as a whole, like a report or a
+certificate, draw every page as a widget and add them to the document one by
+one:
+
+```dart
+final patientReport = DocumentRender<ReportRequest>(
+  'reports/patient',
+  encodeArgs: (args) => args.toJson(),
+  decodeArgs: ReportRequest.fromJson,
+);
+
+host.document(patientReport, (context, args) async {
+  var document = pw.Document();
+  for (var page in reportPages(args)) {
+    await context.addPage(
+      document,
+      page,
+      size: const Size(794, 1123),
+      pageFormat: PdfPageFormat.a4,
+    );
+  }
+  return document;
+});
+```
+
+Each page is laid out at `size`, in logical pixels, and scaled to fit
+`pageFormat`. Its text stays text, in the font file of its weight. The pages
+share their fonts and their images, so a font or a photo used on every page is
+stored once.
+
+## Photos
+
+A photo shown with `Image.memory` or a `MemoryImage` goes into a PDF as its
+pixels. Use `EncodedMemoryImage` instead, with the same bytes: a JPEG then goes
+in as it is, at its own quality and size.
+
+```dart
+Image(image: EncodedMemoryImage(jpegBytes), fit: BoxFit.cover)
+```
+
+The images a widget loads are waited for before it is captured. In a widget
+test, capture inside `tester.runAsync`, or the images never arrive.
+
 ## Turn it on
 
 ```dart
@@ -96,6 +141,9 @@ server doesn't need `flutterware_render`. Keep the render points in a file that
 imports only `package:flutterware/render_contract.dart`, so the server and the
 app share them. The deployed server needs the bundle directory, not a Flutter
 SDK.
+
+A renderer in the pool serves one request at a time and keeps nothing of it,
+images included, so its memory stays the same from one render to the next.
 
 ## Render any widget, in your own code
 

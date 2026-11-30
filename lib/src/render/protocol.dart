@@ -79,14 +79,16 @@ class BundleFont {
   BundleFont({
     required this.family,
     required this.path,
-    this.bold = false,
+    this.weight = 400,
     this.italic = false,
   });
 
+  /// A manifest from before weights were recorded says `bold` instead.
   factory BundleFont.fromJson(Map<String, Object?> json) => BundleFont(
     family: json['family']! as String,
     path: json['path']! as String,
-    bold: json['bold'] as bool? ?? false,
+    weight:
+        (json['weight'] as num?)?.toInt() ?? (json['bold'] == true ? 700 : 400),
     italic: json['italic'] as bool? ?? false,
   );
 
@@ -94,13 +96,15 @@ class BundleFont {
 
   /// Relative to the bundle directory.
   final String path;
-  final bool bold;
+
+  /// From 100 to 900, as the pubspec declares the asset.
+  final int weight;
   final bool italic;
 
   Map<String, Object?> toJson() => {
     'family': family,
     'path': path,
-    if (bold) 'bold': bold,
+    'weight': weight,
     if (italic) 'italic': italic,
   };
 }

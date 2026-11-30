@@ -134,15 +134,12 @@ GlyphSource? glyphSourceForRun(
   TextRun run,
   Map<RenderFont, GlyphSource?> cache,
 ) {
-  RenderFont? best;
-  var wantBold = run.fontWeight.value >= FontWeight.w600.value;
-  var wantItalic = run.fontStyle == FontStyle.italic;
-  for (var face in fonts) {
-    if (face.family != run.fontFamily) continue;
-    best ??= face;
-    if (face.bold == wantBold && face.italic == wantItalic) best = face;
-  }
-  var face = best;
+  var face = matchRenderFont(
+    fonts,
+    family: run.fontFamily,
+    weight: run.fontWeight.value,
+    italic: run.fontStyle == FontStyle.italic,
+  );
   if (face == null) return null;
   return cache.putIfAbsent(face, () => GlyphSource.tryParse(face.bytes));
 }

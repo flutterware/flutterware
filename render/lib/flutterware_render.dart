@@ -42,15 +42,19 @@ export 'src/host.dart'
         RenderHost,
         RenderOptionsToCapture,
         RenderRegistry;
-export 'src/model.dart' show CaptureOptions, RenderFont, TextCluster, TextRun;
+export 'src/model.dart'
+    show CaptureOptions, RenderFont, TextCluster, TextRun, matchRenderFont;
 
 // ignore: implementation_imports
 export 'package:flutterware/src/render/offscreen.dart' show OffscreenWidget;
 
+export 'src/encoded_images.dart' show EncodedMemoryImage;
 export 'src/render_capture.dart'
     show
         capturePdf,
+        capturePdfPage,
         captureSvg,
         captureWidgetPdf,
+        captureWidgetPdfPage,
         captureWidgetPng,
         captureWidgetSvg;

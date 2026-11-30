@@ -2,12 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutterware/render_contract.dart';
 // ignore: implementation_imports
 import 'package:flutterware/src/render/protocol.dart';
+// ignore: implementation_imports
+import 'package:flutterware/src/render/offscreen.dart';
 
+import 'encoded_images.dart';
 import 'host.dart';
 import 'model.dart';
 import 'render_capture.dart';
@@ -23,6 +27,9 @@ Future<void> runRenderDriver(void Function(RenderHost host) registrar) async {
   WidgetsFlutterBinding.ensureInitialized();
   var bundleDir =
       Platform.environment['FW_RENDER_BUNDLE'] ?? Directory.current.path;
+  // The guest runs on real time: a capture may wait for content that
+  // starts loading late.
+  OffscreenWidget.quietTurns = 3;
   var fonts = await _loadFonts(bundleDir);
   var bindings = RenderBindings();
   registrar(bindings);
@@ -83,6 +90,8 @@ Future<void> runRenderDriver(void Function(RenderHost host) registrar) async {
                 'id': id,
                 'error': {'message': '$error', 'stack': '$stack'},
               });
+            } finally {
+              forgetRequestImages();
             }
           default:
             reply({
@@ -187,6 +196,27 @@ Future<Map<String, Object?>> _render(
   }
 }
 
+/// Each request brings its own images: a resident guest keeps none of them
+/// once it has answered, or its memory grows with every render.
+///
+/// The image cache lets an image go only in a post-frame callback, and
+/// nothing else makes the guest draw a frame: the tester reports no
+/// lifecycle state, so frames are never enabled and a scheduled one never
+/// comes. One is drawn here, directly, or every image ever decoded would
+/// stay in memory.
+@visibleForTesting
+void forgetRequestImages() {
+  encodedImages.clear();
+  var cache = PaintingBinding.instance.imageCache;
+  cache.clear();
+  cache.clearLiveImages();
+  var scheduler = SchedulerBinding.instance;
+  if (scheduler.schedulerPhase == SchedulerPhase.idle) {
+    scheduler.handleBeginFrame(null);
+    scheduler.handleDrawFrame();
+  }
+}
+
 Future<List<RenderFont>> _loadFonts(String bundleDir) async {
   var manifestFile = File('$bundleDir/manifest.json');
   if (!manifestFile.existsSync()) return const [];
@@ -202,7 +232,7 @@ Future<List<RenderFont>> _loadFonts(String bundleDir) async {
       RenderFont(
         family: font.family,
         bytes: bytes,
-        bold: font.bold,
+        weight: font.weight,
         italic: font.italic,
       ),
     );

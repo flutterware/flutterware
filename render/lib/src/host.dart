@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutterware/render_contract.dart';
+import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'model.dart';
@@ -81,6 +82,28 @@ class RenderContext {
     );
     warnings.addAll(result.warnings);
     return result;
+  }
+
+  /// Renders [widget] at [size] and adds it to [document] as a new page of
+  /// [pageFormat]: the way to compose a document of designed pages. The
+  /// pages share their fonts and their encoded images.
+  Future<void> addPage(
+    pw.Document document,
+    Widget widget, {
+    required Size size,
+    PdfPageFormat? pageFormat,
+    CaptureOptions? options,
+  }) async {
+    warnings.addAll(
+      await captureWidgetPdfPage(
+        document.document,
+        widget,
+        size: size,
+        pageFormat: pageFormat,
+        fonts: fonts,
+        options: options ?? this.options,
+      ),
+    );
   }
 
   Future<PngResult> capturePng(

@@ -32,7 +32,7 @@ String writeSvg(
       defs.write(
         '<style>@font-face{font-family:"${font.family}";'
         'src:url(data:font/ttf;base64,${base64Encode(font.bytes)});'
-        'font-weight:${font.bold ? 700 : 400};'
+        'font-weight:${font.weight};'
         'font-style:${font.italic ? 'italic' : 'normal'};}</style>',
       );
     }
@@ -153,7 +153,8 @@ String writeSvg(
     }
     switch (op) {
       case VgBeginEffect begin:
-        if (opts.unsupported == UnsupportedPolicy.skip ||
+        if (begin.clippedOut ||
+            opts.unsupported == UnsupportedPolicy.skip ||
             (opts.unsupported == UnsupportedPolicy.rasterize &&
                 emitRaster(begin.rasterId, blend: begin.documentBlend))) {
           skipDepth = 1;
