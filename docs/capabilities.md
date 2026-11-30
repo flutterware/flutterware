@@ -3263,11 +3263,11 @@ Exits 1 when `ok` is false, so a job can gate on this action.
 
 ### `flutterware.pages`
 
-HTML pages and emails a server renders, photographed in a pinned Chrome. `fw compare` shows what a branch changed in them.
+HTML pages and emails a server renders, photographed in a pinned headless Chrome. `fw compare` shows what a branch changed in them.
 
 #### `screenshot` — Screenshot
 
-Photograph one sample at one viewport, the way `fw compare` does: starts the package's pages command, loads the sample in the pinned Chrome (downloaded the first time), waits for its fonts and writes the whole page as a PNG. An unknown sample is refused with the list of samples the command serves.
+Photograph one sample at one viewport, the way `fw compare` does: starts the package's pages command, loads the sample in the pinned headless Chrome (downloaded the first time), waits for its fonts and writes the whole page as a PNG. An unknown sample is refused with the list of samples the command serves.
 
 ```sh
 fw run pages screenshot --sample=<string> [--viewport=…] [--output=…]

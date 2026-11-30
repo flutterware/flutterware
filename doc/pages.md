@@ -149,15 +149,24 @@ A `StackRun.command` always runs. Starting a side takes about two seconds.
 
 ## Chrome
 
-Pages are photographed in a pinned version of Chrome for Testing, the same on
-both sides. The first comparison with pages on a machine downloads it, about
-150 MB, into the user cache, where every project and worktree shares it:
+Pages are photographed in chrome-headless-shell, the headless build of a
+pinned version of Chrome for Testing, the same on both sides. It draws without
+a display, so it also works in a macOS account that is logged in but not on
+screen, such as a CI runner started as a launch agent, where Chrome itself
+stops after its first page.
 
-- macOS: `~/Library/Caches/puppeteer/local-chrome`
-- Linux: `~/.cache/puppeteer/local-chrome`
-- Windows: `%LOCALAPPDATA%\puppeteer\local-chrome`
+The first comparison with pages on a machine downloads it, about 100 MB, into
+the user cache, where every project and worktree shares it:
+
+- macOS: `~/Library/Caches/puppeteer/local-chrome-headless-shell`
+- Linux: `~/.cache/puppeteer/local-chrome-headless-shell`
+- Windows: `%LOCALAPPDATA%\puppeteer\local-chrome-headless-shell`
 
 In CI, cache that folder between runs.
+
+If the browser exits or stops answering, the pages it had not photographed
+yet are `failed` rows saying so, the pages half gets a note, and the rest of
+the comparison still finishes. `fw compare` then exits 1.
 
 ## Look at one page
 

@@ -244,8 +244,9 @@ const fwCommands = [
         '\n'
         "Pages are what a `Pages` declaration serves: each package's pages\n"
         'command runs in both checkouts, and every sample is photographed in\n'
-        'Chrome for Testing at each of its viewports. The first comparison\n'
-        'with pages on a machine downloads that Chrome into the user cache.\n'
+        'chrome-headless-shell (Chrome for Testing) at each of its viewports.\n'
+        'The first comparison with pages on a machine downloads it into the\n'
+        'user cache.\n'
         'A row is `<sample>@<viewport>`; its tree is the accessibility tree.\n'
         '\n'
         'The result is written to `index.json` (its path prints last) and\n'

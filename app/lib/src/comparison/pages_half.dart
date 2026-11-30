@@ -78,14 +78,26 @@ class PageBrowserLease {
 
   Future<PageBrowser>? _browser;
 
-  Future<PageBrowser> get browser => _browser ??= () async {
-    var watch = Stopwatch()..start();
-    try {
-      return await PageBrowser.launch(onProgress: onProgress);
-    } finally {
-      clock?.add('pages.browser', watch.elapsed);
+  /// The running browser, or a new one when the last one stopped: a package
+  /// whose browser crashed does not take the next package's with it.
+  Future<PageBrowser> get browser async {
+    if (_browser case var running?) {
+      try {
+        var started = await running;
+        if (started.stopped == null) return started;
+      } on Object {
+        // It never started; start another.
+      }
     }
-  }();
+    return _browser = () async {
+      var watch = Stopwatch()..start();
+      try {
+        return await PageBrowser.launch(onProgress: onProgress);
+      } finally {
+        clock?.add('pages.browser', watch.elapsed);
+      }
+    }();
+  }
 
   Future<void> close() async {
     var browser = _browser;
@@ -329,6 +341,13 @@ class PagesRunner {
     for (var MapEntry(:key, :value) in capturing.entries) {
       if (value > Duration.zero) clock?.add('pages.capture', value, side: key);
     }
+    var lost = shots.values.where((filed) => filed.browserStopped).length;
+    String? note;
+    if (chrome?.stopped case var reason? when lost > 0) {
+      note =
+          'the browser stopped ($reason), so $lost of ${captures.length} '
+          'photographs were not taken and their pages are not compared';
+    }
 
     var comparing = PhaseTally();
     var items = <ComparedItem>[];
@@ -376,6 +395,7 @@ class PagesRunner {
       elapsed: watch.elapsed,
       rendered: captures.length,
       because: because,
+      note: note,
     );
   }
 
@@ -385,6 +405,16 @@ class PagesRunner {
     _Filed head,
     ({String base, String head}) keys,
   ) {
+    // Not the page's doing, so neither `broke` nor `wasBroken`.
+    if (base.browserStopped || head.browserStopped) {
+      return ComparedItem(
+        id: row.id,
+        label: row.label,
+        state: ComparedState.failed,
+        note: head.browserStopped ? head.failure : base.failure,
+        shots: keys,
+      );
+    }
     if (!base.rendered || !head.rendered) {
       return ComparedItem.of(
         id: row.id,
@@ -457,6 +487,7 @@ class PagesRunner {
         failure: shot.failure ?? 'drew nothing',
         texts: texts,
         problems: shot.problems,
+        browserStopped: shot.browserStopped,
       );
     }
     var treeJson = shot.tree?.toJson();
@@ -696,6 +727,7 @@ class _Filed {
     this.texts = const [],
     this.tree,
     this.problems = const [],
+    this.browserStopped = false,
   });
 
   final String? key;
@@ -703,6 +735,7 @@ class _Filed {
   final List<String> texts;
   final InspectNode? tree;
   final List<String> problems;
+  final bool browserStopped;
 
   bool get rendered => key != null;
 }
