@@ -93,8 +93,8 @@ dependencies:
       ref: master
   pub_semver:
   pubspec_parse:
-  # Photographs the pages a project serves, for `fw compare`, in the Chrome
-  # pinned in `lib/src/pages/page_browser.dart`.
+  # Photographs the pages a project serves, for `fw compare`, in the
+  # chrome-headless-shell pinned in `lib/src/pages/page_browser.dart`.
   puppeteer:
   shelf:
   shelf_router:

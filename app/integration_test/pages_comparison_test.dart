@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 10))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -49,6 +50,7 @@ void main() {
     required String headRoot,
     required String baseRoot,
     List<String> args = const [],
+    void Function(String line)? onProgress,
   }) => PagesRunner(
     spec: PagesPackageSpec(
       packagePath: '.',
@@ -61,6 +63,7 @@ void main() {
     cache: cache,
     dart: dart,
     browser: browser,
+    onProgress: onProgress,
   );
 
   test(
@@ -165,6 +168,63 @@ void main() {
       expect(stranger.asked, isEmpty);
     },
   );
+
+  test('a browser that dies stops the half, not the comparison', () async {
+    var watch = Stopwatch()..start();
+    var result = await runner(
+      headRoot: head,
+      baseRoot: base,
+      onProgress: (line) {
+        // Both sides of both home rows are in by then.
+        if (line == 'pages: photographed 4 of 14') {
+          unawaited(browser.browser.then((chrome) => chrome.crash()));
+        }
+      },
+    ).run();
+    expect(watch.elapsed, lessThan(const Duration(seconds: 30)));
+
+    expect(result.note, contains('the browser stopped'));
+    expect(result.note, contains('photographs were not taken'));
+    var byId = {for (var item in result.items) item.id: item};
+    expect(byId, hasLength(7));
+    expect(byId['site/home@phone']!.state, ComparedState.changed);
+    expect(byId['site/home@computer']!.state, ComparedState.changed);
+    for (var id in ['site/about@phone', 'email/welcome@email']) {
+      expect(byId[id]!.state, ComparedState.failed, reason: id);
+      expect(
+        byId[id]!.note,
+        startsWith('not photographed: the browser stopped'),
+      );
+    }
+
+    // The next comparison starts a browser of its own.
+    var again = await runner(headRoot: head, baseRoot: base).run();
+    expect(again.note, isNull);
+    expect(
+      again.items.firstWhere((item) => item.id == 'site/about@phone').state,
+      ComparedState.same,
+    );
+  });
+
+  test('a browser that stops answering is stopped by the deadlines', () async {
+    var watch = Stopwatch()..start();
+    var result = await runner(
+      headRoot: head,
+      baseRoot: base,
+      onProgress: (line) {
+        if (line == 'pages: photographed 4 of 14') {
+          unawaited(browser.browser.then((chrome) => chrome.freeze()));
+        }
+      },
+    ).run();
+    expect(watch.elapsed, lessThan(const Duration(seconds: 90)));
+    expect(result.note, contains('it stopped answering'));
+    var about = result.items.firstWhere(
+      (item) => item.id == 'site/about@phone',
+    );
+    expect(about.state, ComparedState.failed);
+    expect(about.note, startsWith('not photographed: the browser stopped'));
+  });
 
   test('a branch that adds pages compares them against nothing', () async {
     var empty = Directory(p.join(scratch.path, 'none'))..createSync();

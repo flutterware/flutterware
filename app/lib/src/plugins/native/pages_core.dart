@@ -13,8 +13,8 @@ import '../plugin_core.dart';
 import '../plugin_host.dart';
 
 const _pluginDescription =
-    'HTML pages and emails a server renders, photographed in a pinned Chrome. '
-    '`fw compare` shows what a branch changed in them.';
+    'HTML pages and emails a server renders, photographed in a pinned '
+    'headless Chrome. `fw compare` shows what a branch changed in them.';
 
 PluginCore pagesCoreFactory(PluginHost host) => PagesCore(host);
 
@@ -61,7 +61,7 @@ class PagesCore extends PluginCore {
         description:
             'Photograph one sample at one viewport, the way `fw compare` '
             "does: starts the package's pages command, loads the sample in "
-            'the pinned Chrome (downloaded the first time), waits for its '
+            'the pinned headless Chrome (downloaded the first time), waits for its '
             'fonts and writes the whole page as a PNG. An unknown sample is '
             'refused with the list of samples the command serves.',
         parameters: [
