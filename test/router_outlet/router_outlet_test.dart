@@ -7,6 +7,7 @@ import 'package:flutterware/run_guest.dart' show GuestDrive;
 import 'package:flutterware/src/router_outlet/path.dart';
 import 'package:flutterware/src/router_outlet/router_outlet.dart';
 import 'package:flutterware/src/router_outlet/router_root.dart';
+import 'package:flutterware/src/router_outlet/url_source.dart';
 import 'package:flutterware/src/router_outlet/url_source_fake.dart';
 
 void main() {
@@ -55,6 +56,66 @@ void main() {
     source.go(PagePath('/detail/3'));
     await tester.pump();
     expect(find.text('init:3 current:3'), findsOneWidget);
+  });
+
+  group('a redirect from onNotFound', () {
+    Widget redirecting(UrlSource source) {
+      return RouterRoot(
+        urlSource: source,
+        child: RouterOutlet({
+          'home': (_) => const Text('home', textDirection: TextDirection.ltr),
+          'detail/:id': (c) => _RouteState(id: c['id']),
+          'admin': (_) => RouterOutlet({
+            'users': (_) =>
+                const Text('users', textDirection: TextDirection.ltr),
+          }, onNotFound: (_) => 'users'),
+        }, onNotFound: (_) => '/home'),
+      );
+    }
+
+    testWidgets('takes the place of the address that matched nothing', (
+      tester,
+    ) async {
+      var source = _HistorySource(PagePath('/detail/1'));
+      await tester.pumpWidget(redirecting(source));
+
+      source.go(PagePath('/nowhere'));
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+      expect(source.entries, [PagePath('/detail/1'), PagePath('/home')]);
+
+      source.back();
+      await tester.pumpAndSettle();
+      expect(source.current, PagePath('/detail/1'));
+      expect(find.text('init:1 current:1'), findsOneWidget);
+    });
+
+    testWidgets('takes the place of the address the app opens on', (
+      tester,
+    ) async {
+      var source = _HistorySource(PagePath.root);
+      await tester.pumpWidget(redirecting(source));
+      await tester.pumpAndSettle();
+
+      expect(find.text('home'), findsOneWidget);
+      expect(source.entries, [PagePath('/home')]);
+    });
+
+    testWidgets('from a nested outlet resolves against its parent', (
+      tester,
+    ) async {
+      var source = _HistorySource(PagePath('/home'));
+      await tester.pumpWidget(redirecting(source));
+
+      source.go(PagePath('/admin'));
+      await tester.pumpAndSettle();
+      expect(find.text('users'), findsOneWidget);
+      expect(source.entries, [PagePath('/home'), PagePath('/admin/users')]);
+
+      source.back();
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+    });
   });
 
   group('a route the platform pushes', () {
@@ -156,6 +217,44 @@ Future<bool> _pushRoute(WidgetTester tester, String location) async {
     ),
   );
   return reply.future;
+}
+
+/// A source with a browser's history: [go] adds an entry, `replace: true`
+/// overwrites the current one, and [back] returns to the one before.
+/// [UrlSourceFake] keeps no history, so a push and a replace look the same
+/// to it.
+class _HistorySource implements UrlSource {
+  final entries = <PagePath>[];
+  final _onChange = StreamController<PagePath>.broadcast();
+
+  _HistorySource(PagePath initial) {
+    entries.add(initial);
+  }
+
+  @override
+  PagePath get current => entries.last;
+
+  @override
+  Stream<PagePath> get onChange => _onChange.stream;
+
+  @override
+  void go(PagePath path, {bool replace = false}) {
+    if (path.equalsWithExtra(current)) return;
+    if (replace) {
+      entries.last = path;
+    } else {
+      entries.add(path);
+    }
+    _onChange.add(path);
+  }
+
+  void back() {
+    entries.removeLast();
+    _onChange.add(current);
+  }
+
+  @override
+  void dispose() => _onChange.close();
 }
 
 class _RouteState extends StatefulWidget {
