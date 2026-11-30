@@ -66,8 +66,34 @@ Windows support is in progress. What a contributor needs today:
   and the MCP server do not.
 - **Tests.** The root suite is green on Windows, and CI's *Suites on Windows*
   job blocks on it. The app suite still has known Windows failures, which the
-  same job reports on master without blocking — run the app test files you
-  touch one by one.
+  nightly workflow reports without blocking. Run the app test files you touch
+  one by one.
+
+## Continuous integration
+
+Every pull request and every push to master runs
+`.github/workflows/analyze-and-test.yaml`. The nightly workflow,
+`.github/workflows/nightly.yaml`, runs every night on master and before every
+release. It runs what a pull request does not wait for:
+
+- the app test files tagged `slow`;
+- the 3D export on Linux and on Windows, and the previews audit on Windows;
+- installing the package from its archive, on the pinned Flutter and on the
+  newest stable;
+- the pub.dev score on the newest stable;
+- the app suite on Windows, which reports its failures without blocking.
+
+To run it on a branch, start *Nightly* from the Actions tab, or:
+
+```sh
+gh workflow run nightly.yaml --ref <branch>
+```
+
+Tag an app test file `slow` when it starts a compiler and a `flutter_tester` of
+its own: put `@Tags(['slow'])` above `library;` at the top of the file. Pull
+requests leave the file out, and the nightly workflow runs it with the other
+slow files, one at a time. To leave the slow files out on your machine, run
+`fvm flutter test --exclude-tags slow` in `app/`.
 
 ## Upgrades
 
@@ -134,10 +160,10 @@ A release is a GitHub release. Its version is the one master already names:
 
 The tag starts `.github/workflows/publish-on-pub.yaml`, which does the rest. It
 checks that the tag matches master's version and that master's CI passed on
-that commit. That CI includes installing the package from exactly what pub
-would upload and building the studio from it, on the pinned Flutter and on the
-newest stable. It then renders the pictures for `media/v0.6.1/`, publishes to
-pub.dev, syncs
+that commit, and runs the nightly workflow on the tag. That includes installing
+the package from exactly what pub would upload and building the studio from
+it, on the pinned Flutter and on the newest stable. It then renders the
+pictures for `media/v0.6.1/`, publishes to pub.dev, syncs
 [flutterware_example](https://github.com/flutterware/flutterware_example), and
 installs a fresh clone of it from pub.dev.
 
