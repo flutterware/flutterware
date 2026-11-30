@@ -165,6 +165,10 @@ enum RenderWarningKind {
   /// A layer effect that could not be expressed; its child is drawn
   /// without it, or left out under [UnsupportedPolicy.skip].
   effectDropped,
+
+  /// An image was still loading when the widget was captured, and is
+  /// missing from the output.
+  imageNotReady,
 }
 
 /// One honest statement about something the rendered output does not carry

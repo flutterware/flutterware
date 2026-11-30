@@ -11,12 +11,14 @@ environment:
   flutter: '>=3.47.0'
 
 dependencies:
+  crypto: ^3.0.0
   flutter:
     sdk: flutter
   # Exactly the release this one is tagged with: the capture pipeline imports
   # flutterware's own sources (the offscreen mount, the wire protocol), which
   # promise nothing across versions. `tool/release.dart` moves it.
   flutterware: 0.7.0
+  image: ^4.1.0
   pdf: ^3.11.0
   vector_math: ^2.1.0
 

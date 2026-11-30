@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 // ignore: implementation_imports
 import 'package:flutterware/src/render/offscreen.dart';
+import 'package:pdf/pdf.dart';
 
 import 'capture.dart';
 import 'model.dart';
@@ -23,8 +24,9 @@ Future<SvgResult> captureSvg(
   CaptureOptions? options,
 }) async {
   var opts = options ?? CaptureOptions();
-  var recording = await _capture(render, opts);
+  var recording = await _capture(render, opts, forPdf: false);
   var svg = writeSvg(recording, size ?? _sizeOf(render), fonts, options: opts);
+  recording.disposeRasters();
   return SvgResult(svg, recording.collectWarnings(opts));
 }
 
@@ -36,7 +38,7 @@ Future<PdfResult> capturePdf(
   CaptureOptions? options,
 }) async {
   var opts = options ?? CaptureOptions();
-  var recording = await _capture(render, opts);
+  var recording = await _capture(render, opts, forPdf: true);
   var warnings = recording.collectWarnings(opts);
   var bytes = await writePdf(
     recording,
@@ -45,15 +47,47 @@ Future<PdfResult> capturePdf(
     options: opts,
     warnings: warnings,
   );
+  recording.disposeRasters();
   return PdfResult(bytes, warnings);
 }
 
-Future<VgRecording> _capture(RenderObject render, CaptureOptions opts) async {
+/// Captures [render]'s painted content as a new page of [document], after
+/// the pages it has: [size] logical pixels scaled to [pageFormat]. The
+/// pages of one document share their fonts and their encoded images.
+Future<List<RenderWarning>> capturePdfPage(
+  PdfDocument document,
+  RenderObject render, {
+  Size? size,
+  PdfPageFormat? pageFormat,
+  List<RenderFont> fonts = const [],
+  CaptureOptions? options,
+}) async {
+  var opts = options ?? CaptureOptions();
+  var recording = await _capture(render, opts, forPdf: true);
+  var warnings = recording.collectWarnings(opts);
+  writePdfPage(
+    document,
+    recording,
+    size ?? _sizeOf(render),
+    fonts,
+    pageFormat: pageFormat,
+    options: opts,
+    warnings: warnings,
+  );
+  recording.disposeRasters();
+  return warnings;
+}
+
+Future<VgRecording> _capture(
+  RenderObject render,
+  CaptureOptions opts, {
+  required bool forPdf,
+}) async {
   var recording = captureVector(render);
   if (opts.unsupported == UnsupportedPolicy.rasterize) {
     await recording.rasterizeUnsupported(pixelRatio: opts.rasterScale);
   }
-  await recording.encodeImages();
+  await recording.encodeImages(png: !forPdf, rgba: forPdf);
   return recording;
 }
 
@@ -74,6 +108,7 @@ Future<SvgResult> captureWidgetSvg(
 }) async {
   var mounted = OffscreenWidget.mount(widget, size: size);
   try {
+    await mounted.settle();
     var result = await captureSvg(
       mounted.boundary,
       size: size,
@@ -99,6 +134,7 @@ Future<PdfResult> captureWidgetPdf(
 }) async {
   var mounted = OffscreenWidget.mount(widget, size: size);
   try {
+    await mounted.settle();
     var result = await capturePdf(
       mounted.boundary,
       size: size,
@@ -114,6 +150,33 @@ Future<PdfResult> captureWidgetPdf(
   }
 }
 
+/// Renders [widget] offscreen at [size] and adds it to [document] as a new
+/// page of [pageFormat], after the pages it has.
+Future<List<RenderWarning>> captureWidgetPdfPage(
+  PdfDocument document,
+  Widget widget, {
+  required Size size,
+  PdfPageFormat? pageFormat,
+  List<RenderFont> fonts = const [],
+  CaptureOptions? options,
+}) async {
+  var mounted = OffscreenWidget.mount(widget, size: size);
+  try {
+    await mounted.settle();
+    var warnings = await capturePdfPage(
+      document,
+      mounted.boundary,
+      size: size,
+      pageFormat: pageFormat,
+      fonts: fonts,
+      options: options,
+    );
+    return [..._buildWarnings(mounted), ...warnings];
+  } finally {
+    mounted.dispose();
+  }
+}
+
 /// Renders [widget] offscreen at [size] and rasterizes it — the camera
 /// lane, so its only possible warning is the widget throwing on the way to
 /// the picture.
@@ -124,8 +187,10 @@ Future<PngResult> captureWidgetPng(
 }) async {
   var mounted = OffscreenWidget.mount(widget, size: size);
   try {
+    await mounted.settle();
     var image = await mounted.boundary.toImage(pixelRatio: pixelRatio);
     var png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
     return PngResult(png!.buffer.asUint8List(), _buildWarnings(mounted));
   } finally {
     mounted.dispose();
@@ -140,5 +205,11 @@ List<RenderWarning> _buildWarnings(OffscreenWidget mounted) => [
     RenderWarning(
       RenderWarningKind.buildError,
       'the widget threw while rendering: ${details.exception}',
+    ),
+  if (mounted.imagesPending > 0)
+    RenderWarning(
+      RenderWarningKind.imageNotReady,
+      '${mounted.imagesPending} image(s) still loading when the widget was '
+      'captured: they are missing from the output',
     ),
 ];

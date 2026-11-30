@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutterware/render_contract.dart';
 
+import 'encoded_images.dart';
+
 // The policy vocabulary and the result/warning types are the wire contract,
 // shared with the pure-Dart side through `render_contract.dart`; the capture
 // re-exports them so in-process users need one import.
@@ -33,19 +35,68 @@ class CaptureOptions {
 }
 
 /// A font file the writers may embed or read glyph outlines from, matched to
-/// runs by family + bold/italic.
+/// runs by family, weight and style the way a browser matches `@font-face`
+/// rules (see [matchRenderFont]).
 class RenderFont {
+  /// [bold] stands for weight 700 when [weight] is not given.
   RenderFont({
     required this.family,
     required this.bytes,
-    this.bold = false,
+    int? weight,
+    bool bold = false,
     this.italic = false,
-  });
+  }) : weight = weight ?? (bold ? 700 : 400);
 
   final String family;
   final Uint8List bytes;
-  final bool bold;
+
+  /// From 100 to 900, as the pubspec declares the asset.
+  final int weight;
   final bool italic;
+
+  bool get bold => weight >= 600;
+}
+
+/// The face of [family] a run in [weight] and [italic] is drawn with: the
+/// browsers' font matching, style first, then the nearest weight in the
+/// direction CSS prescribes. Null when no face has the family.
+RenderFont? matchRenderFont(
+  Iterable<RenderFont> faces, {
+  required String? family,
+  required int weight,
+  required bool italic,
+}) {
+  RenderFont? best;
+  var bestRank = 0;
+  for (var face in faces) {
+    if (face.family != family) continue;
+    var rank =
+        (face.italic == italic ? 0 : 10000) + _weightRank(weight, face.weight);
+    if (best == null || rank < bestRank) {
+      best = face;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
+/// How far [candidate] is from [desired]: lighter for a light weight,
+/// heavier for a bold one, and up to 500 first for the weights in between.
+int _weightRank(int desired, int candidate) {
+  if (candidate == desired) return 0;
+  if (desired >= 400 && desired <= 500) {
+    if (candidate > desired && candidate <= 500) {
+      return 1000 + candidate - desired;
+    }
+    if (candidate < desired) return 2000 + desired - candidate;
+    return 3000 + candidate - 500;
+  }
+  if (desired < 400) {
+    if (candidate < desired) return 1000 + desired - candidate;
+    return 2000 + candidate - desired;
+  }
+  if (candidate > desired) return 1000 + candidate - desired;
+  return 2000 + desired - candidate;
 }
 
 /// The captured draw-command stream: what crossed the [ui.Canvas] boundary,
@@ -78,15 +129,28 @@ class VgRecording {
   /// replays as one patch with the effect applied — bar a layer's blend,
   /// which the writer places the patch with — and the single-op pass skips
   /// anything such a patch already covers.
+  ///
+  /// A patch covers only what the clips around its op let through: an
+  /// effect on a large child shown through a small window is rendered at the
+  /// window's size.
   Future<void> rasterizeUnsupported({double pixelRatio = 3}) async {
     var consumed = List<bool>.filled(ops.length, false);
+    var clips = _localClips();
     for (var i = 0; i < ops.length; i++) {
       if (consumed[i]) continue;
       var op = ops[i];
       if (op is! VgBeginEffect || !op.reproducible) continue;
       var end = _matchingEnd(i);
       if (end == null) continue;
-      var bounds = op.patchBounds;
+      var bounds = _visible(op.patchBounds, clips[i]);
+      if (bounds.isEmpty) {
+        // Clipped away whole: nothing of the span shows.
+        op.clippedOut = true;
+        for (var j = i; j <= end; j++) {
+          consumed[j] = true;
+        }
+        continue;
+      }
       var image = await _renderPatch(bounds, pixelRatio, (canvas) {
         if (op.kind != VgEffectKind.layer) {
           replayOps(canvas, from: i, to: end + 1);
@@ -154,7 +218,9 @@ class VgRecording {
         _ => null,
       };
       if (plan == null) continue;
-      var (bounds, draw, assign) = plan;
+      var (whole, draw, assign) = plan;
+      var bounds = _visible(whole, clips[i]);
+      if (bounds.isEmpty) continue;
       var image = await _renderPatch(bounds, pixelRatio, draw);
       if (image == null) continue;
       var id = _nextRasterId--;
@@ -162,6 +228,50 @@ class VgRecording {
       rasterRects[id] = bounds;
       assign(id);
     }
+  }
+
+  static Rect _visible(Rect bounds, Rect? clip) {
+    if (clip == null) return bounds;
+    var visible = bounds.intersect(clip);
+    return visible.width <= 0 || visible.height <= 0 ? Rect.zero : visible;
+  }
+
+  /// For each op, the part of its own frame the clips around it let
+  /// through, by their bounds; null where nothing clips.
+  List<Rect?> _localClips() {
+    var result = List<Rect?>.filled(ops.length, null);
+    var matrix = Matrix4.identity();
+    Rect? clip;
+    var saved = <(Matrix4, Rect?)>[];
+    void clipTo(Rect local) {
+      var onPage = MatrixUtils.transformRect(matrix, local);
+      clip = clip == null ? onPage : clip!.intersect(onPage);
+    }
+
+    for (var i = 0; i < ops.length; i++) {
+      if (clip case var current?) {
+        var toLocal = Matrix4.tryInvert(matrix);
+        if (toLocal != null) {
+          result[i] = MatrixUtils.transformRect(toLocal, current);
+        }
+      }
+      switch (ops[i]) {
+        case VgSave() || VgSaveLayer() || VgBeginEffect():
+          saved.add((matrix.clone(), clip));
+        case VgRestore() || VgEndEffect():
+          if (saved.isNotEmpty) (matrix, clip) = saved.removeLast();
+        case VgTransform(matrix: var m):
+          matrix.multiply(Matrix4.fromFloat64List(m));
+        case VgClipRect(:var rect):
+          clipTo(rect);
+        case VgClipRRect(:var rrect):
+          clipTo(rrect.outerRect);
+        case VgClipPath(:var path, :var source):
+          clipTo(source?.getBounds() ?? path.bounds);
+        default:
+      }
+    }
+    return result;
   }
 
   Future<ui.Image?> _renderPatch(
@@ -175,10 +285,25 @@ class VgRecording {
     canvas.scale(pixelRatio);
     canvas.translate(-bounds.left, -bounds.top);
     draw(canvas);
-    return recorder.endRecording().toImage(
-      (bounds.width * pixelRatio).ceil(),
-      (bounds.height * pixelRatio).ceil(),
-    );
+    var picture = recorder.endRecording();
+    try {
+      return await picture.toImage(
+        (bounds.width * pixelRatio).ceil(),
+        (bounds.height * pixelRatio).ceil(),
+      );
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  /// Releases the patches [rasterizeUnsupported] drew, once a writer is done
+  /// with them: their pixels live outside the Dart heap, where a resident
+  /// guest's garbage collector does not feel them. The images the widgets
+  /// drew stay theirs.
+  void disposeRasters() {
+    for (var id in rasterRects.keys) {
+      images.remove(id)?.dispose();
+    }
   }
 
   int? _matchingEnd(int begin) {
@@ -289,14 +414,25 @@ class VgRecording {
     }
   }
 
-  Future<void> encodeImages() async {
+  /// Reads every image's pixels back: as PNG for the SVG writer, as RGBA
+  /// for the PDF writer. An image whose encoded bytes are known
+  /// ([encodedImages]) needs neither for a PDF, and is skipped with [rgba]
+  /// alone.
+  Future<void> encodeImages({bool png = true, bool rgba = true}) async {
     for (var entry in images.entries) {
-      var png = await entry.value.toByteData(format: ui.ImageByteFormat.png);
-      imagePngs[entry.key] = png!.buffer.asUint8List();
-      var raw = await entry.value.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      );
-      imageRgba[entry.key] = raw!.buffer.asUint8List();
+      if (!png && encodedImages.bytesOf(entry.value) != null) continue;
+      if (png) {
+        var bytes = await entry.value.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        imagePngs[entry.key] = bytes!.buffer.asUint8List();
+      }
+      if (rgba) {
+        var raw = await entry.value.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        imageRgba[entry.key] = raw!.buffer.asUint8List();
+      }
     }
   }
 
@@ -549,6 +685,10 @@ class VgBeginEffect extends VgOp {
   /// A [VgEffectKind.layer]'s own opacity, baked into its patch.
   final double opacity;
   int? rasterId;
+
+  /// Set when the clips around the span hide all of it: the writers leave
+  /// it out.
+  var clippedOut = false;
 
   /// The blend a writer places this span's patch with: a layer's own, when
   /// a document can name it.
@@ -808,6 +948,25 @@ class VgLinearGradient {
 /// output stays vector but loses the analytic curve.
 class VgPathData {
   VgPathData(this.contours, this.evenOdd);
+
+  /// The box around every point; [Rect.zero] for no point.
+  Rect get bounds {
+    var points = [for (var contour in contours) ...contour.points];
+    if (points.isEmpty) return Rect.zero;
+    var (left, top, right, bottom) = (
+      points.first.dx,
+      points.first.dy,
+      points.first.dx,
+      points.first.dy,
+    );
+    for (var point in points) {
+      if (point.dx < left) left = point.dx;
+      if (point.dx > right) right = point.dx;
+      if (point.dy < top) top = point.dy;
+      if (point.dy > bottom) bottom = point.dy;
+    }
+    return Rect.fromLTRB(left, top, right, bottom);
+  }
 
   factory VgPathData.fromPath(ui.Path path) {
     var contours = <VgContour>[];

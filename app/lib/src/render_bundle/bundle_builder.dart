@@ -279,7 +279,7 @@ List<BundleFont> _fontsFromManifest(String assetsDir) {
         BundleFont(
           family: family['family']! as String,
           path: 'flutter_assets/${font['asset']! as String}',
-          bold: ((font['weight'] as num?) ?? 400) >= 600,
+          weight: (font['weight'] as num?)?.toInt() ?? 400,
           italic: font['style'] == 'italic',
         ),
   ];

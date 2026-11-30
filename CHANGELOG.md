@@ -1,5 +1,23 @@
 ## Unreleased
 
+- Renders: a document can be made of designed pages. `RenderContext.addPage`
+  captures a widget as one page of a `pw.Document`, scaled to the page format,
+  and the pages share their fonts and images. See
+  [A document of designed pages](doc/renders.md#a-document-of-designed-pages).
+- Renders: PDF and SVG text uses the font file of its own weight. A light or a
+  medium weight used to come out regular or bold.
+- Renders: `EncodedMemoryImage` puts a JPEG into a PDF as it is. A photo used
+  to go in as its pixels, several megabytes each.
+- Renders: the images a widget loads are waited for before it is captured.
+- Renders: a PDF now matches what Flutter draws in more places. Translucent
+  colours keep their alpha, a translucent layer is drawn as one transparency
+  group, corners rounder than their box are scaled down, and text lands where
+  Flutter placed each character, kerning included. An effect seen through a
+  clip is rasterized only where it shows, and stored as a JPEG when it is
+  opaque.
+- Renders: a renderer in a `RenderPool` no longer keeps the images of every
+  render it served. Its memory used to grow by each decoded photo.
+
 - Comparison: a changed text is cut around the change, in the pull-request
   comment, the compare reply and the page's findings. A long text that changed
   near its end used to read as the same text twice:
