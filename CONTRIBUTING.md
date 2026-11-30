@@ -126,9 +126,10 @@ and says so. With an expired token, it fails at the checkout, and the same
 A release is a GitHub release. Its version is the one master already names:
 
 1. `fvm dart tool/release.dart 0.6.1` moves the version everywhere it is
-   written, `render/` included, and adds an empty `## 0.6.1` to
-   `CHANGELOG.md`. Write that entry, run `fvm flutter pub get`, and merge it
-   as an ordinary PR.
+   written, `render/` included. In `CHANGELOG.md` it renames the
+   `## Unreleased` section, where changes are noted between releases, to
+   `## 0.6.1`, or adds an empty `## 0.6.1` when there is none. Check or write
+   that entry, run `fvm flutter pub get`, and merge it as an ordinary PR.
 2. On GitHub, create a release tagged `v0.6.1`, from master.
 
 The tag starts `.github/workflows/publish-on-pub.yaml`, which does the rest. It

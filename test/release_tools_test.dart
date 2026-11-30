@@ -72,6 +72,15 @@ void main() {
       expect(once, '## 0.6.1\n\n## 0.6.0\n\n- A.\n');
       expect(withChangelogEntry(once, '0.6.1'), once);
     });
+
+    test('notes written under Unreleased become the entry, once', () {
+      var once = withChangelogEntry(
+        '## Unreleased\n\n- B.\n\n## 0.6.0\n\n- A.\n',
+        '0.6.1',
+      );
+      expect(once, '## 0.6.1\n\n- B.\n\n## 0.6.0\n\n- A.\n');
+      expect(withChangelogEntry(once, '0.6.1'), once);
+    });
   });
 
   group('the release refuses a changelog that', () {
@@ -98,7 +107,15 @@ void main() {
         r'^version: (\S+)',
         multiLine: true,
       ).firstMatch(read('pubspec.yaml'))!.group(1)!;
-      expect(changelogProblem(read('CHANGELOG.md'), version), null);
+      var changelog = read('CHANGELOG.md');
+      // Between releases the notes collect under `## Unreleased`, which
+      // preparing the next release turns into that release's entry. What has
+      // to hold then is that the release would take the result.
+      if (changelog.startsWith('$unreleasedHeading\n')) {
+        version = 'next';
+        changelog = withChangelogEntry(changelog, version);
+      }
+      expect(changelogProblem(changelog, version), null);
     });
   });
 }
