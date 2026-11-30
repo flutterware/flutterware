@@ -25,8 +25,10 @@
 /// * the `ref: v<version>` of that git dependency in `doc/renders.md` and
 ///   `render/README.md`, so the snippet a reader copies names this release.
 ///
-/// `CHANGELOG.md` gets an empty `## <version>`. The release refuses an empty
-/// entry, so it is written in the PR rather than remembered afterwards.
+/// In `CHANGELOG.md`, an `## Unreleased` section at the top becomes
+/// `## <version>`, keeping the notes written under it. Without one the
+/// changelog gets an empty `## <version>`. The release refuses an empty entry,
+/// so it is written in the PR rather than remembered afterwards.
 library;
 
 import 'dart:io';
@@ -88,7 +90,7 @@ void main(List<String> args) {
   stdout.writeln('''
 
 $current → $version. Next:
-  1. Write the entry under "## $version" in CHANGELOG.md.
+  1. Check the entry under "## $version" in CHANGELOG.md, and write it if it is empty.
   2. fvm flutter pub get, then open the PR.
   3. Once it is merged, create a GitHub release tagged v$version.''');
 }
@@ -134,8 +136,15 @@ String withRenderRef(String doc, String version) {
   return doc.replaceAllMapped(ref, (m) => '${m[1]}ref: v$version');
 }
 
+/// The heading notes are written under between releases. Preparing a release
+/// renames it to the version, so what was written there is the entry.
+const unreleasedHeading = '## Unreleased';
+
 String withChangelogEntry(String changelog, String version) {
   if (changelog.startsWith('## $version\n')) return changelog;
+  if (changelog.startsWith('$unreleasedHeading\n')) {
+    return '## $version${changelog.substring(unreleasedHeading.length)}';
+  }
   return '## $version\n\n$changelog';
 }
 

@@ -617,7 +617,11 @@ void main() {
     var entry = readJournal(handle).single;
     expect(entry.layer, 'native');
     expect(entry.verb, 'observe');
-  });
+    // On macOS the refusal comes after real work: `simctl` asked for booted
+    // simulators, and the accessibility helper compiled with `swiftc`. Both
+    // are cold on a fresh machine, and beside two other test files on a
+    // three-core CI runner they took longer than the default 30 seconds.
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('observe and navigate funnel into act with the verb fixed', () async {
     var verbs = <String>[];
