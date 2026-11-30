@@ -81,6 +81,13 @@ jobs:
             run="$(gh run list --workflow analyze-and-test.yaml --commit "$GITHUB_SHA" --event push \
                     --json databaseId --jq '.[0].databaseId // empty')"
             if [ -n "$run" ]; then
+              # Master runs one CI run at a time and keeps only the newest
+              # commit waiting, so a commit followed closely by another may
+              # never have been tested on master.
+              if [ "$(gh run view "$run" --json conclusion --jq .conclusion)" = cancelled ]; then
+                echo "::error::master's CI on this commit was cancelled, usually because a newer commit on master took its turn. Re-run it from the Actions tab, then re-run this workflow."
+                exit 1
+              fi
               jobs="$(gh run view "$run" --json jobs --jq "[.jobs[] | select(.name != \"$advisory\")]")"
               failed="$(jq -r '[.[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped") | .name] | join(", ")' <<<"$jobs")"
               if [ -n "$failed" ]; then

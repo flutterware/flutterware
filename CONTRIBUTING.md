@@ -66,8 +66,8 @@ Windows support is in progress. What a contributor needs today:
   and the MCP server do not.
 - **Tests.** The root suite is green on Windows, and CI's *Suites on Windows*
   job blocks on it. The app suite still has known Windows failures, which the
-  same job reports without blocking — run the app test files you touch one by
-  one.
+  same job reports on master without blocking — run the app test files you
+  touch one by one.
 
 ## Upgrades
 

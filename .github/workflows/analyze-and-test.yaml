@@ -5,9 +5,83 @@ on:
     branches:
       - master
 
+# One run per branch at a time. A new push to a pull request cancels the run it
+# replaces. On master the run in progress finishes, and of the commits that land
+# meanwhile only the newest runs next: GitHub keeps one waiting run per group
+# and cancels the others. Each commit in between was tested as a pull request,
+# and the site deploys from the newest anyway.
+#
+# Without this, every commit of a stack merged in a few minutes queued a full
+# run behind the five macOS runners the organisation's plan allows at once, and
+# the last of them finished hours later.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  analyze_and_test:
-    name: Flutter analyze
+  analyze:
+    name: Analyze and the root suites
+    # Everything that reads the code rather than runs the studio: the pin and
+    # the constraints, the analyzer, the root package's and flutterware_render's
+    # suites, and the formatter. None of it needs macOS, so it runs here, beside
+    # the app suite rather than ahead of it on the macOS runner.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      # `pub-cache` keeps ~/.pub-cache between runs, keyed on the lockfile. With
+      # an empty cache `pub get` spends about two minutes fetching packages
+      # before it resolves anything.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.pin.outputs.version }}
+          channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      # The pin and the published floors are two numbers on purpose, and
+      # nothing used to notice when they drifted into each other. They did:
+      # `flutter: '>=3.47.0-0'` reached a package whose last published floor
+      # was `>=3.21.0`, which no one on stable could have installed. This step
+      # only catches the half that breaks *us* — a floor risen above the pin,
+      # so the repo no longer builds on the SDK it says it develops on. The
+      # other half, a floor lower than what the code needs, is a claim only
+      # running an older SDK could disprove, and nothing here does.
+      - run: dart tool/bump_flutter.dart --check
+      # The other half of the same promise, held against the projects rather
+      # than the pin: every floor, and a release of every dependency, still
+      # resolves on the oldest Flutter a project builds with, and every
+      # constraint admits its dependency's latest release. The weekly Upgrade
+      # workflow moves the pin and the constraints; this is what says it went
+      # too far, or not far enough.
+      - run: dart tool/check_constraints.dart
+      - run: flutter analyze
+      # The root package's own tests. Separate because a pub workspace does not
+      # run its members' suites — without this line `test/` here is analyzed
+      # and never executed, which is how the inspection wire format sat
+      # unguarded while looking covered.
+      - run: flutter test
+      # flutterware_render's tests, for the same reason.
+      - run: flutter test
+        working-directory: render
+      - run: dart tool/prepare_submit.dart
+      - name: "check for uncommitted changes"
+        run: |
+          git diff --exit-code --stat -- . ':(exclude)*pubspec.lock' \
+          || (echo "##[error] found changed files after build. please run 'fvm dart tool/prepare_submit.dart'" \
+                   "and check in all changes" \
+              && exit 1)
+        shell: bash
+
+  app_suite_macos:
+    name: App suite on macOS
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v2
@@ -32,50 +106,25 @@ jobs:
         with:
           flutter-version: ${{ steps.pin.outputs.version }}
           channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
       # From here `flutter` and `dart` are the pinned SDK, put on PATH by the
       # step above. That is an invocation, deliberately made — not the ambient
       # toolchain `test/ambient_sdk_test.dart` keeps out of the source.
       - run: flutter --version
       - run: flutter pub get
-      # The pin and the published floors are two numbers on purpose, and
-      # nothing used to notice when they drifted into each other. They did:
-      # `flutter: '>=3.47.0-0'` reached a package whose last published floor
-      # was `>=3.21.0`, which no one on stable could have installed. This step
-      # only catches the half that breaks *us* — a floor risen above the pin,
-      # so the repo no longer builds on the SDK it says it develops on. The
-      # other half, a floor lower than what the code needs, is a claim only
-      # running an older SDK could disprove, and nothing here does.
-      - run: dart tool/bump_flutter.dart --check
-      # The other half of the same promise, held against the projects rather
-      # than the pin: every floor, and a release of every dependency, still
-      # resolves on the oldest Flutter a project builds with, and every
-      # constraint admits its dependency's latest release. The weekly Upgrade
-      # workflow moves the pin and the constraints; this is what says it went
-      # too far, or not far enough.
-      - run: dart tool/check_constraints.dart
-      - run: flutter analyze
-      - run: flutter test
+      # package:test runs half as many test files at once as the machine has
+      # cores. This runner has three, so left to itself it runs the app suite
+      # one file after another, which took over half an hour. The first line
+      # records what the runner had: hosted runners vary, and the same suite
+      # has taken 9 minutes on one and 32 on another.
+      - run: |
+          echo "$(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB of memory"
+          flutter test --concurrency=3
         working-directory: app
       # The shader pixel tests again on Impeller: a paragraph freezing its
       # shader is engine behaviour, and the mask path has to hold on both.
       - run: flutter test --enable-impeller test/scene/scene_shader_paint_test.dart test/scene/scene_shader_capture_test.dart
         working-directory: app
-      # The root package's own tests. Separate because a pub workspace does not
-      # run its members' suites — without this line `test/` here is analyzed
-      # and never executed, which is how the inspection wire format sat
-      # unguarded while looking covered.
-      - run: flutter test
-      # flutterware_render's tests, for the same reason.
-      - run: flutter test
-        working-directory: render
-      - run: dart tool/prepare_submit.dart
-      - name: "check for uncommitted changes"
-        run: |
-          git diff --exit-code --stat -- . ':(exclude)*pubspec.lock' \
-          || (echo "##[error] found changed files after build. please run 'fvm dart tool/prepare_submit.dart'" \
-                   "and check in all changes" \
-              && exit 1)
-        shell: bash
       - name: "fw finds its own install"
         # The one thing that runs `fw` as a *process*, from a project that is not
         # the app package, and reaches a plugin action that needs the daemon.
@@ -221,11 +270,16 @@ jobs:
     # and the studio did not compile for anyone on it. Unpinned on purpose: a
     # new stable that breaks this is a new stable that breaks every install.
     #
+    # A pull request runs the pin only, and master runs both, which is what a
+    # release waits on. Each of these takes one of the five macOS runners the
+    # organisation's plan allows at once, and a third macOS job on every pull
+    # request was what made them queue.
+    #
     # macOS: the studio's own platform, and the one previews run live on.
     strategy:
       fail-fast: false
       matrix:
-        sdk: [pin, stable]
+        sdk: ${{ github.event_name == 'pull_request' && fromJSON('["pin"]') || fromJSON('["pin", "stable"]') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -241,6 +295,7 @@ jobs:
         with:
           flutter-version: ${{ matrix.sdk == 'pin' && steps.pin.outputs.version || '' }}
           channel: ${{ matrix.sdk == 'pin' && steps.pin.outputs.channel || 'stable' }}
+          pub-cache: true
       - run: flutter --version
       - run: flutter pub get
       - run: dart tool/publish/install_check.dart --gui
@@ -271,6 +326,7 @@ jobs:
         with:
           flutter-version: ${{ steps.pin.outputs.version }}
           channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
       - run: flutter pub get
       - name: Stage the projection
         run: dart tool/publish_example.dart --dry-run
@@ -319,6 +375,7 @@ jobs:
         with:
           flutter-version: ${{ steps.pin.outputs.version }}
           channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
       - run: flutter --version
       - run: flutter pub get
       # `audit`, not `check`: `check` stops at the daemon handshake and never
@@ -327,10 +384,32 @@ jobs:
       # broken example entry — or a tester that cannot come up — fails the job.
       - run: dart run flutterware_app:fw run previews audit
         working-directory: fixtures/probe_app
-      # The 3D lane, walked: a scene with a model, two screens and a
-      # crossfade, rendered frame by frame through flutter_scene on the
-      # tester. The audit above renders the 3D probes as stills; this is the
-      # motion, and the one place the export path runs off macOS.
+
+  scene_export_linux:
+    name: 3D export on Linux
+    # The 3D lane, walked: a scene with a model, two screens and a crossfade,
+    # rendered frame by frame through flutter_scene on the tester. The audit
+    # job renders the 3D probes as stills; this is the motion, and the one
+    # place the export path runs off macOS. A job of its own so it runs beside
+    # the audit rather than after it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.pin.outputs.version }}
+          channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
       - run: flutter test test/previews/showcase_export_test.dart test/previews/phone_rig_probe_test.dart
         working-directory: app
 
@@ -359,6 +438,7 @@ jobs:
         with:
           flutter-version: ${{ steps.pin.outputs.version }}
           channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
       - run: flutter --version
       - run: flutter pub get
       - run: dart run flutterware_app:fw run previews audit
@@ -367,6 +447,30 @@ jobs:
       # either is usually a break in both — but only this one spawns a run.
       - run: dart run flutterware_app:fw run scenarios run --steps=none
         working-directory: fixtures/probe_app
+
+  scene_export_windows:
+    name: 3D export on Windows
+    # The Linux 3D export job's twin, beside the Windows audit rather than
+    # after it.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        shell: bash
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.pin.outputs.version }}
+          channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
       # The 3D lane on Windows. One file a step, unlike Linux: run together
       # they exited 1 with all nine tests passing, no error printed, six of
       # the results uncounted and a flutter_tester left orphaned — a suite
@@ -396,9 +500,10 @@ jobs:
     # and a checkout is all they need. The app suite does not block yet —
     # measured 2026-09-14 on a Windows laptop, 210 of the tests that ran
     # failed, most on shell fakes (`true`, `sleep`, `chmod`) and on process
-    # handling that assumes POSIX signals. It runs here so that number is
-    # visible on every PR and its JSON is one download away, and it will block
-    # once that number reaches zero.
+    # handling that assumes POSIX signals. It runs on master so that number is
+    # visible and its JSON is one download away, and it will block, on pull
+    # requests too, once that number reaches zero. A pull request skips it:
+    # it took two thirds of this job's time and could not fail it.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v2
@@ -415,6 +520,7 @@ jobs:
         with:
           flutter-version: ${{ steps.pin.outputs.version }}
           channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
       - run: flutter --version
       - run: flutter pub get
       # Bounded, because the failure this guards against is a hang, not a red.
@@ -431,12 +537,13 @@ jobs:
       - run: flutter test
         timeout-minutes: 20
       - name: The app suite, reported rather than enforced
+        if: github.event_name != 'pull_request'
         continue-on-error: true
         timeout-minutes: 60
         run: flutter test --file-reporter json:build/app-suite-windows.json
         working-directory: app
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           name: app-suite-windows
           path: app/build/app-suite-windows.json
@@ -471,6 +578,7 @@ jobs:
         with:
           flutter-version: ${{ steps.pin.outputs.version }}
           channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
       - run: flutter --version
       - run: flutter pub get
       - name: "the recording is what the tool records today"
