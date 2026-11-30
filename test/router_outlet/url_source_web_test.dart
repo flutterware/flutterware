@@ -25,10 +25,11 @@ void main() {
     web.window.history.replaceState(null, '', href);
   });
 
-  test('go with replace keeps the page at its own path', () {
+  test('go with replace overwrites the entry and keeps the page path', () {
     var source = UrlSourceWeb();
     var pathname = web.window.location.pathname;
     var search = web.window.location.search;
+    var length = web.window.history.length;
     expect(web.document.baseURI, endsWith('/assets/'));
 
     source.go(PagePath('/detail/1?tab=2'), replace: true);
@@ -36,6 +37,7 @@ void main() {
     expect(web.window.location.pathname, pathname);
     expect(web.window.location.search, search);
     expect(web.window.location.hash, '#/detail/1?tab=2');
+    expect(web.window.history.length, length);
     source.dispose();
   });
 }

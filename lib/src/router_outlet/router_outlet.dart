@@ -10,6 +10,11 @@ typedef RouteBuilder = Widget Function(MatchedPath);
 
 class RouterOutlet extends StatefulWidget {
   final Map<String, RouteBuilder> routes;
+
+  /// Called when no route matches the rest of the address, or a route's
+  /// builder throws. Return the URL to show instead, absolute or relative to
+  /// where this outlet is mounted. It replaces the current address, so going
+  /// back skips the one that matched nothing. Return null to show nothing.
   final String? Function(OnNotFoundEvent)? onNotFound;
 
   const RouterOutlet(this.routes, {super.key, this.onNotFound});
@@ -104,7 +109,9 @@ class _RouterOutletState extends State<RouterOutlet> {
       OnNotFoundEvent(parentPath, error: error),
     );
     if (redirect != null) {
-      context.go(redirect);
+      // In place: an entry for the address that matched nothing would send
+      // the back button straight into this redirect again.
+      context.go(redirect, replace: true);
     } else {
       // TODO: Up the chain to call onNotFound. If nothing found, back to
       // the root (and take the first path)
