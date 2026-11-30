@@ -527,7 +527,7 @@ jobs:
       # on the pin.
       - uses: actions/cache@v4
         with:
-          path: ~/.cache/puppeteer/chrome-headless-shell
+          path: ~/.cache/puppeteer/local-chrome-headless-shell
           key: pages-chrome-${{ runner.os }}-${{ hashFiles('app/lib/src/pages/page_browser.dart') }}
       - name: "the pages half compares a served fixture in a browser"
         # Two checkouts of `fixtures/pages_site`, one with its home page

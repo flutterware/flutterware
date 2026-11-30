@@ -5,13 +5,8 @@ import 'dart:typed_data';
 import 'package:flutterware/plugins.dart';
 // ignore: implementation_imports
 import 'package:flutterware/src/inspect/node.dart';
-import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:puppeteer/puppeteer.dart';
-// ignore: implementation_imports
-import 'package:puppeteer/src/downloader.dart'
-    show BrowserPlatform, ensureBrowserDownloaded, userBrowserCachePath;
 
 /// The Chrome for Testing version every page is photographed with, on both
 /// sides of every comparison: a picture is only comparable with one the same
@@ -85,10 +80,17 @@ class PageShot {
 /// runner started as a launch agent) has none. There Chrome dies once a
 /// browser context is closed. The shell draws without one.
 class PageBrowser {
-  PageBrowser._(this._browser, this._process) {
+  PageBrowser._(
+    this._browser, {
+    required this._pid,
+    required Future<int> exited,
+  }) {
     _died.future.ignore();
     unawaited(
-      _process.exitCode.then((code) => _stop('it exited with code $code')),
+      exited.then((code) {
+        _exited = true;
+        _stop('it exited with code $code');
+      }),
     );
     unawaited(
       _browser.disconnected.then(
@@ -99,7 +101,8 @@ class PageBrowser {
   }
 
   final Browser _browser;
-  final Process _process;
+  final int _pid;
+  var _exited = false;
   final _died = Completer<Never>();
   var _closing = false;
 
@@ -107,24 +110,9 @@ class PageBrowser {
   String? get stopped => _stopped;
   String? _stopped;
 
-  /// Where the headless shell is kept: the user's cache, beside puppeteer's
-  /// own downloads, so every project and worktree on the machine shares one.
-  static String get cachePath =>
-      p.join(p.dirname(userBrowserCachePath()), 'chrome-headless-shell');
-
-  static String get _folder =>
-      'chrome-headless-shell-${BrowserPlatform.current.folder}';
-
-  static String get _executableInVersion => p.join(
-    _folder,
-    Platform.isWindows ? 'chrome-headless-shell.exe' : 'chrome-headless-shell',
-  );
-
-  /// The pinned headless shell, downloaded or not.
-  static String get executable =>
-      p.join(cachePath, pagesChromeVersion, _executableInVersion);
-
-  static bool get installed => File(executable).existsSync();
+  /// Where the headless shell is kept: the user's cache, so every project
+  /// and worktree on the machine shares one.
+  static String get cachePath => userBrowserCachePath(headlessShell: true);
 
   /// Starts the pinned headless shell, downloading it first when it is not
   /// here.
@@ -155,90 +143,33 @@ class PageBrowser {
     } on Exception catch (e) {
       throw PageBrowserStopped('it did not start: $e');
     }
-    return PageBrowser._(browser, browser.process!);
+    // puppeteer's own Process type, which is dart:io's except on the web.
+    var process = browser.process!;
+    return PageBrowser._(browser, pid: process.pid, exited: process.exitCode);
   }
 
   static Future<String> _download(
     void Function(String line)? onProgress,
   ) async {
-    if (!installed) {
-      onProgress?.call(
-        'Downloading chrome-headless-shell $pagesChromeVersion into '
-        '$cachePath (once per machine)…',
-      );
-    }
-    var info = await ensureBrowserDownloaded(
-      cachePath: cachePath,
+    var lastTenth = -1;
+    var info = await downloadChromeHeadlessShell(
       version: pagesChromeVersion,
-      executableRelPath: _executableInVersion,
-      download: (partial) async {
-        var platform = BrowserPlatform.current.folder;
-        var zip = File(p.join(partial, '$_folder.zip'));
-        await _fetch(
-          Uri.parse(
-            'https://storage.googleapis.com/chrome-for-testing-public/'
-            '$pagesChromeVersion/$platform/$_folder.zip',
-          ),
-          zip,
-          onProgress,
-        );
-        var unzipped = Platform.isWindows
-            ? await Process.run('tar', ['-xf', zip.path, '-C', partial])
-            : await Process.run('unzip', ['-q', zip.path, '-d', partial]);
-        if (unzipped.exitCode != 0) {
-          throw Exception(
-            'could not unzip ${zip.path}: ${unzipped.stderr}'.trim(),
+      cachePath: cachePath,
+      onDownloadProgress: (received, total) {
+        if (lastTenth < 0) {
+          onProgress?.call(
+            'Downloading chrome-headless-shell $pagesChromeVersion into '
+            '$cachePath (once per machine)…',
           );
         }
-        zip.deleteSync();
-        var shell = File(p.join(partial, _executableInVersion));
-        if (!shell.existsSync()) {
-          throw Exception('the download has no $_executableInVersion');
-        }
-        if (!Platform.isWindows) {
-          await Process.run('chmod', ['+x', shell.path]);
+        var tenth = total > 0 ? received * 10 ~/ total : 0;
+        if (tenth != lastTenth) {
+          lastTenth = tenth;
+          onProgress?.call('Downloading chrome-headless-shell: ${tenth * 10}%');
         }
       },
     );
     return info.executablePath;
-  }
-
-  static Future<void> _fetch(
-    Uri url,
-    File into,
-    void Function(String line)? onProgress,
-  ) async {
-    var client = http.Client();
-    try {
-      var response = await client
-          .send(http.Request('GET', url))
-          .timeout(const Duration(seconds: 60));
-      if (response.statusCode != 200) {
-        throw Exception('GET $url answered ${response.statusCode}');
-      }
-      var total = response.contentLength ?? 0;
-      var received = 0;
-      var lastTenth = -1;
-      await response.stream
-          // A download that stalls fails, rather than holding the run.
-          .timeout(const Duration(seconds: 60))
-          .map((chunk) {
-            received += chunk.length;
-            if (total > 0) {
-              var tenth = received * 10 ~/ total;
-              if (tenth != lastTenth) {
-                lastTenth = tenth;
-                onProgress?.call(
-                  'Downloading chrome-headless-shell: ${tenth * 10}%',
-                );
-              }
-            }
-            return chunk;
-          })
-          .pipe(into.openWrite());
-    } finally {
-      client.close();
-    }
   }
 
   /// Marks this browser stopped for [reason] and ends its process.
@@ -246,16 +177,21 @@ class PageBrowser {
     if (_stopped != null || _closing) return;
     _stopped = reason;
     _died.completeError(PageBrowserStopped(reason));
-    _process.kill(ProcessSignal.sigkill);
+    _signal(ProcessSignal.sigkill);
+  }
+
+  // Once the process has exited its pid may be another process's.
+  void _signal(ProcessSignal signal) {
+    if (!_exited) Process.killPid(_pid, signal);
   }
 
   /// Ends the process as a crash would, for tests.
   @visibleForTesting
-  void crash() => _process.kill(ProcessSignal.sigkill);
+  void crash() => _signal(ProcessSignal.sigkill);
 
   /// Stops the process without ending it, as a hang would, for tests.
   @visibleForTesting
-  void freeze() => _process.kill(ProcessSignal.sigstop);
+  void freeze() => _signal(ProcessSignal.sigstop);
 
   /// [call], or [_NoAnswer] after [timeout], or [PageBrowserStopped] the
   /// moment the browser stops, whichever comes first. puppeteer fails a
@@ -427,7 +363,7 @@ class PageBrowser {
     try {
       await _browser.close().timeout(const Duration(seconds: 10));
     } on Object {
-      _process.kill(ProcessSignal.sigkill);
+      _signal(ProcessSignal.sigkill);
     }
   }
 

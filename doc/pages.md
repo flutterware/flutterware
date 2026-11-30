@@ -158,9 +158,9 @@ stops after its first page.
 The first comparison with pages on a machine downloads it, about 100 MB, into
 the user cache, where every project and worktree shares it:
 
-- macOS: `~/Library/Caches/puppeteer/chrome-headless-shell`
-- Linux: `~/.cache/puppeteer/chrome-headless-shell`
-- Windows: `%LOCALAPPDATA%\puppeteer\chrome-headless-shell`
+- macOS: `~/Library/Caches/puppeteer/local-chrome-headless-shell`
+- Linux: `~/.cache/puppeteer/local-chrome-headless-shell`
+- Windows: `%LOCALAPPDATA%\puppeteer\local-chrome-headless-shell`
 
 In CI, cache that folder between runs.
 
