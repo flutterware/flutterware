@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:collection/collection.dart';
 import 'package:flutterware/comparison_report.dart';
 
@@ -268,14 +270,17 @@ List<_Cause> _joined(Map<_Fact, Set<String>> seen) {
         if (fact.kind == 'replaced') fact,
     ];
     var replacing = {for (var fact in took) ...seen[fact]!};
+    String words;
     // Said as a replacement where it mostly is one.
-    var words = replacing.length * 2 < findings.length
-        ? '${_short(name)} added'
-        // One widget's place, give or take: name it alone.
-        : seen[took.first]!.length * 4 >= replacing.length * 3
-        ? '${_short(took.first.base)} replaced by ${_short(name)}'
-        : '${_short(name)} in place of ${_short(took.first.base)} and '
-              '${took.length - 1} more';
+    if (replacing.length * 2 < findings.length) {
+      words = '${_short(name)} added';
+    } else {
+      var (:base, :head) = aroundDifference(took.first.base, name);
+      // One widget's place, give or take: name it alone.
+      words = seen[took.first]!.length * 4 >= replacing.length * 3
+          ? '$base replaced by $head'
+          : '$head in place of $base and ${took.length - 1} more';
+    }
     causes.add((
       words: words,
       findings: findings,
@@ -303,8 +308,9 @@ List<_Cause> _joined(Map<_Fact, Set<String>> seen) {
     used
       ..add(fact)
       ..add(twins.single);
+    var (:base, :head) = aroundDifference(fact.base, twins.single.head);
     causes.add((
-      words: '${_quoted(fact.base)} changed to ${_quoted(twins.single.head)}',
+      words: '“$base” changed to “$head”',
       findings: seen[fact]!,
       facts: {fact, twins.single},
       rank: 1,
@@ -316,7 +322,7 @@ List<_Cause> _joined(Map<_Fact, Set<String>> seen) {
     var (words, rank) = switch (fact.kind) {
       'wrapped' => ('${_short(fact.head)} put around a widget', 0),
       'unwrapped' => ('${_short(fact.base)} taken from around a widget', 0),
-      'widget' => ('${_short(fact.base)} replaced by ${_short(fact.head)}', 0),
+      'widget' => (_pair(fact, 'replaced by'), 0),
       'text-' => ('${_quoted(fact.base)} gone', 1),
       'text+' => ('${_quoted(fact.head)} new', 1),
       'event+' => ('${_short(fact.at)}: new event', 2),
@@ -326,8 +332,7 @@ List<_Cause> _joined(Map<_Fact, Set<String>> seen) {
         2,
       ),
       'tree-' => ('${_short(fact.base)} removed', 3),
-      'description' ||
-      'key' => ('${_short(fact.base)} changed to ${_short(fact.head)}', 4),
+      'description' || 'key' => (_pair(fact, 'changed to'), 4),
       _ => ('${_short(fact.at)} resized from ${fact.base} to ${fact.head}', 5),
     };
     causes.add((
@@ -352,7 +357,98 @@ bool _same(Set<String> a, Set<String> b) =>
 /// A widget's name or an event's title, short enough for one line of a list.
 String _short(String value) {
   var line = value.split('\n').first;
-  return line.length <= 48 ? line : '${line.substring(0, 47)}…';
+  return line.length <= _line ? line : '${line.substring(0, _line - 1)}…';
 }
 
 String _quoted(String text) => '“${_short(text)}”';
+
+String _pair(_Fact fact, String change) {
+  var (:base, :head) = aroundDifference(fact.base, fact.head);
+  return '$base $change $head';
+}
+
+/// The longest a name or a text is printed in one line of a list.
+const _line = 48;
+
+/// What two texts share that is kept around their change, at the least.
+const _context = 16;
+
+/// [base] and [head] for one line of a list each, cut to where they differ.
+///
+/// Cut from the start, as one name is, a long text that changed near its end
+/// reads as the same text twice. So the start and the end they share are left
+/// out, a `…` in their place, and the words either side of the change are kept
+/// to read it by. Both cuts start at the same place, then differ in their first
+/// changed letter or in their length. Texts that fit are left whole, and a line
+/// break reads as `↵`.
+({String base, String head}) aroundDifference(String base, String head) {
+  var was = _flat(base).runes.toList();
+  var now = _flat(head).runes.toList();
+  if (was.length <= _line && now.length <= _line) {
+    return (base: String.fromCharCodes(was), head: String.fromCharCodes(now));
+  }
+  var shorter = math.min(was.length, now.length);
+  var lead = 0;
+  while (lead < shorter && was[lead] == now[lead]) {
+    lead++;
+  }
+  var trail = 0;
+  while (trail < shorter - lead &&
+      was[was.length - 1 - trail] == now[now.length - 1 - trail]) {
+    trail++;
+  }
+
+  var changed = math.max(was.length, now.length) - lead - trail;
+  var room = math.max(_line - changed, _context);
+  var before = math.min(lead, room ~/ 2);
+  var after = math.min(trail, room - before);
+  before = math.min(lead, room - after);
+
+  // Cut between words where that keeps most of the context.
+  var from = lead - before;
+  if (from > 0) from = _spaceAfter(was, from, before ~/ 2) ?? from;
+  var shared = was.sublist(was.length - trail);
+  var end = after;
+  if (after > 0 && after < trail) {
+    end = (_spaceBefore(shared, after, after ~/ 2) ?? after - 1) + 1;
+  }
+
+  String cut(List<int> text) {
+    var part = text.sublist(lead, text.length - trail);
+    var room = _line - (lead - from);
+    var kept = part.length + end <= room + 1
+        ? [...part, ...shared.sublist(0, end)]
+        : part.sublist(
+            0,
+            (_spaceBefore(part, room, room ~/ 2) ?? room - 1) + 1,
+          );
+    return [
+      if (from > 0) '…',
+      String.fromCharCodes(text.sublist(from, lead)),
+      String.fromCharCodes(kept),
+      if (kept.length < text.length - lead) '…',
+    ].join();
+  }
+
+  return (base: cut(was), head: cut(now));
+}
+
+String _flat(String text) => text.replaceAll('\n', ' ↵ ');
+
+const _space = 0x20;
+
+/// The first space in [text] from [from], no more than [within] further on.
+int? _spaceAfter(List<int> text, int from, int within) {
+  for (var i = from; i <= from + within && i < text.length; i++) {
+    if (text[i] == _space) return i;
+  }
+  return null;
+}
+
+/// The last space in [text] at [to] or before, no more than [within] back.
+int? _spaceBefore(List<int> text, int to, int within) {
+  for (var i = math.min(to, text.length - 1); i >= to - within; i--) {
+    if (text[i] == _space) return i;
+  }
+  return null;
+}
