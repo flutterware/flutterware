@@ -1,0 +1,20 @@
+name: code_asset_app
+description: A scenario that loads a library a dependency's build hook compiles.
+publish_to: none
+
+environment:
+  sdk: ^3.13.0-0
+
+resolution: workspace
+
+dependencies:
+  code_asset_library:
+    path: ../library
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutterware:
+    path: ../../..

@@ -33,19 +33,22 @@ void main() {
     file.writeAsStringSync(content);
   }
 
-  AssetBundleBuilder builder({List<KernelAsset>? nativeAssets}) =>
-      AssetBundleBuilder(
-        // A cache directory that holds nothing: every SDK payload link is
-        // skipped, which keeps these tests about the project's own assets.
-        cache: FlutterCache(p.join(root.path, 'cache')),
-        rootPackageRoot: projectRoot(),
-        packageConfigPath: p.join(
-          projectRoot(),
-          '.dart_tool',
-          'package_config.json',
-        ),
-        nativeAssetsForTesting: nativeAssets,
-      );
+  AssetBundleBuilder builder({
+    List<KernelAsset>? nativeAssets,
+    bool installForFlutterTest = false,
+  }) => AssetBundleBuilder(
+    // A cache directory that holds nothing: every SDK payload link is
+    // skipped, which keeps these tests about the project's own assets.
+    cache: FlutterCache(p.join(root.path, 'cache')),
+    rootPackageRoot: projectRoot(),
+    packageConfigPath: p.join(
+      projectRoot(),
+      '.dart_tool',
+      'package_config.json',
+    ),
+    installForFlutterTest: installForFlutterTest,
+    nativeAssetsForTesting: nativeAssets,
+  );
 
   setUp(() {
     write('project/.dart_tool/package_config.json', '''
@@ -806,6 +809,100 @@ flutter:
       expect(sync.changed, isTrue, reason: 'the manifest itself is new');
       expect(copy().existsSync(), isFalse);
       expect(manifestEntry(), ['absolute', lib.path]);
+    });
+
+    group('where flutter test installs them', () {
+      String directory() => flutterTestNativeAssetsDirectory(projectRoot());
+      File installed() => File(p.join(directory(), 'libnative.dylib'));
+
+      Object? entry() {
+        var manifest = jsonDecode(
+          File(p.join(directory(), 'native_assets.json')).readAsStringSync(),
+        ) as Map;
+        return ((manifest['native-assets'] as Map)['${Target.current}']
+            as Map?)?['package:native/native.dart'];
+      }
+
+      test('only when asked', () async {
+        await builder(nativeAssets: [asset()]).build(output());
+
+        expect(Directory(p.join(projectRoot(), 'build')).existsSync(), isFalse);
+      });
+
+      test(
+        'the library is copied in and the manifest names the copy',
+        () async {
+          await builder(
+            nativeAssets: [asset()],
+            installForFlutterTest: true,
+          ).build(output());
+
+          expect(
+            directory(),
+            p.join(
+              projectRoot(),
+              'build',
+              'native_assets',
+              Platform.operatingSystem,
+            ),
+          );
+          expect(installed().readAsStringSync(), 'machine code');
+          expect(entry(), ['absolute', installed().path]);
+          // Its own copy, so a `flutter test` clearing the folder leaves the
+          // guest's library alone.
+          expect(manifestEntry(), ['absolute', copy().path]);
+        },
+      );
+
+      test('an unchanged library is left alone; a changed one is replaced', () {
+        expect(
+          installFlutterTestNativeAssets(projectRoot(), [asset()]),
+          isTrue,
+        );
+        expect(
+          installFlutterTestNativeAssets(projectRoot(), [asset()]),
+          isFalse,
+        );
+
+        lib.writeAsStringSync('newer machine code');
+        expect(
+          installFlutterTestNativeAssets(projectRoot(), [asset()]),
+          isTrue,
+        );
+        expect(installed().readAsStringSync(), 'newer machine code');
+      });
+
+      test('what another tool left there is replaced by this build', () {
+        Directory(directory()).createSync(recursive: true);
+        installed().writeAsStringSync('another build');
+        File(p.join(directory(), 'native_assets.json')).writeAsStringSync('{}');
+        var other = File(p.join(directory(), 'libother.dylib'))
+          ..writeAsStringSync('kept');
+
+        expect(
+          installFlutterTestNativeAssets(projectRoot(), [asset()]),
+          isTrue,
+        );
+
+        expect(installed().readAsStringSync(), 'machine code');
+        expect(entry(), ['absolute', installed().path]);
+        expect(other.readAsStringSync(), 'kept');
+        expect(
+          Directory(directory()).listSync().map((e) => p.basename(e.path)),
+          unorderedEquals([
+            'libnative.dylib',
+            'libother.dylib',
+            'native_assets.json',
+          ]),
+          reason: 'no scratch file is left behind',
+        );
+      });
+
+      test('a project with no code asset gets no folder', () {
+        expect(installFlutterTestNativeAssets(projectRoot(), []), isFalse);
+
+        expect(Directory(p.join(projectRoot(), 'build')).existsSync(), isFalse);
+      });
     });
   });
 }

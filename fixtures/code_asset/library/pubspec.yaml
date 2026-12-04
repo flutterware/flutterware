@@ -1,0 +1,13 @@
+name: code_asset_library
+description: A package whose build hook compiles a native library, loaded the two ways a package can find it under a test.
+publish_to: none
+
+environment:
+  sdk: ^3.13.0-0
+
+resolution: workspace
+
+dependencies:
+  code_assets:
+  hooks:
+  native_toolchain_c:

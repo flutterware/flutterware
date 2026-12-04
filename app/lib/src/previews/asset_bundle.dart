@@ -86,6 +86,128 @@ var _scratchSerial = 0;
 /// DLL's own dependencies resolve.
 const nativeAssetsDirName = 'native_assets';
 
+/// Where `flutter test` installs a package's native libraries for the tester,
+/// beside the `native_assets.json` that names them.
+String flutterTestNativeAssetsDirectory(String packageRoot) =>
+    p.join(packageRoot, 'build', nativeAssetsDirName, Platform.operatingSystem);
+
+/// Installs [assets] where `flutter test` installs them, so a package that
+/// finds its library through that folder finds it in a run of ours.
+///
+/// The engine resolves `@Native` functions through the bundle's own manifest,
+/// but some packages load their library themselves: when `FLUTTER_TEST` is
+/// set they read `build/native_assets/<os>/native_assets.json` from the
+/// working directory and open the path it names. `flutter test` writes that
+/// folder before it starts a tester. Spawning the tester ourselves, nothing
+/// wrote it, so the library loaded only where an earlier `flutter test` had
+/// left one: a developer's checkout, and never a fresh one or a comparison's
+/// base.
+///
+/// The layout is `flutter test`'s: each bundled library copied in under its
+/// own file name, and a manifest naming every asset with those copies'
+/// absolute paths. The two tools share the folder, so nothing in it is
+/// deleted, a library is copied only when it is not already this source's
+/// copy (same size and modification time, which the copy takes from its
+/// source), and every file arrives by rename, never written in place: a
+/// guest that has a library open keeps the file it opened.
+///
+/// Does nothing when [assets] is empty: a project whose hooks built no code
+/// asset, or whose hooks failed, which must not hide what a `flutter test`
+/// installed. Returns whether anything was written.
+bool installFlutterTestNativeAssets(
+  String packageRoot,
+  List<KernelAsset> assets,
+) {
+  if (assets.isEmpty) return false;
+  var directory = flutterTestNativeAssetsDirectory(packageRoot);
+  try {
+    Directory(directory).createSync(recursive: true);
+    _sweepStale(directory);
+    var changed = false;
+    var claimed = <String, String>{};
+    var installed = <KernelAsset>[];
+    for (var asset in assets) {
+      var path = asset.path;
+      var source = path is KernelAssetAbsolutePath
+          ? File(path.uri.toFilePath())
+          : null;
+      var name = source == null ? null : p.basename(source.path);
+      if (source == null ||
+          !source.existsSync() ||
+          (claimed[name!] ??= source.path) != source.path) {
+        installed.add(asset);
+        continue;
+      }
+      var copy = File(p.join(directory, name));
+      if (!_isCopyOf(copy, source)) {
+        var scratch = _scratchFor(copy.path);
+        source.copySync(scratch);
+        File(scratch).setLastModifiedSync(source.lastModifiedSync());
+        _renameOver(scratch, copy);
+        changed = true;
+      }
+      installed.add(
+        KernelAsset(
+          id: asset.id,
+          target: asset.target,
+          path: KernelAssetAbsolutePath(Uri.file(copy.path)),
+        ),
+      );
+    }
+    var manifest = File(p.join(directory, 'native_assets.json'));
+    var content = KernelAssets(installed).toNativeAssetsFile();
+    if (!manifest.existsSync() || manifest.readAsStringSync() != content) {
+      var scratch = _scratchFor(manifest.path);
+      File(scratch).writeAsStringSync(content);
+      _renameOver(scratch, manifest);
+      changed = true;
+    }
+    return changed;
+  } on FileSystemException catch (e) {
+    // The bundle still serves every `@Native` binding; only a package that
+    // reads this folder itself goes without, and it should say why.
+    stderr.writeln(
+      '[flutterware] Could not install the native libraries in $directory: '
+      '$e',
+    );
+    return false;
+  }
+}
+
+bool _isCopyOf(File copy, File source) {
+  if (!copy.existsSync()) return false;
+  var a = copy.statSync();
+  var b = source.statSync();
+  return a.size == b.size && a.modified == b.modified;
+}
+
+String _scratchFor(String path) => '$path.$pid.${_scratchSerial++}';
+
+/// Renames [scratch] over [target]. Windows refuses to replace a DLL a
+/// process has loaded, so there the old file is renamed aside first and
+/// [_sweepStale] deletes it once nothing holds it.
+void _renameOver(String scratch, File target) {
+  try {
+    File(scratch).renameSync(target.path);
+  } on FileSystemException {
+    if (!target.existsSync()) rethrow;
+    target.renameSync('${target.path}.stale.$pid.${_scratchSerial++}');
+    File(scratch).renameSync(target.path);
+  }
+}
+
+void _sweepStale(String directory) {
+  for (var entity in Directory(directory).listSync()) {
+    if (entity is File && p.basename(entity.path).contains('.stale.')) {
+      try {
+        entity.deleteSync();
+      } on FileSystemException {
+        // Still loaded; the next install tries again.
+      }
+    }
+  }
+}
+
 /// The framework's own fragment shaders in [cache]'s checkout — the M3
 /// ink-sparkle ripple and the stretch-overscroll effect — as they exist.
 ///
@@ -242,10 +364,16 @@ class AssetBundleBuilder {
     required this.cache,
     required this.rootPackageRoot,
     required this.packageConfigPath,
+    this.installForFlutterTest = false,
     this.nativeAssetsForTesting,
   });
 
   final FlutterCache cache;
+
+  /// Whether to also install the native libraries where `flutter test` does,
+  /// for a guest that runs as a test in [rootPackageRoot]. See
+  /// [installFlutterTestNativeAssets].
+  final bool installForFlutterTest;
 
   /// Stands in for the hooks run's native assets, so a test can exercise the
   /// install without a fixture that resolves and builds a real hook. Non-null
@@ -295,6 +423,9 @@ class AssetBundleBuilder {
 
     var sync = _Sync();
     var nativeAssetsManifest = _installNativeAssets(output, nativeAssets, sync);
+    if (installForFlutterTest) {
+      installFlutterTestNativeAssets(rootPackageRoot, nativeAssets);
+    }
     _writeManifests(output, catalog, nativeAssetsManifest, sync);
     _linkPayloads(output, catalog, await _transformed(catalog), sync);
     await _linkCompiledShaders(output, sync);
