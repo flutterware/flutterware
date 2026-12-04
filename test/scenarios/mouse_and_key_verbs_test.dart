@@ -291,6 +291,34 @@ void main() {
     });
   });
 
+  // A widget that reads the event's character, such as a menu that filters on
+  // what follows a slash, gets what a keyboard types.
+  scenario('a key carries the character a keyboard types', (s) async {
+    var typed = <String?>[];
+    await s.pumpWidget(
+      _app(
+        Focus(
+          autofocus: true,
+          onKeyEvent: (node, event) {
+            if (event is KeyDownEvent &&
+                !_modifiers.contains(event.logicalKey)) {
+              typed.add(event.character);
+            }
+            return KeyEventResult.handled;
+          },
+          child: const Text('Menu'),
+        ),
+      ),
+    );
+
+    await s.key('/');
+    await s.key('f');
+    await s.key('shift+f');
+    await s.key('meta+f');
+
+    expect(typed, ['/', 'f', 'F', null]);
+  });
+
   // The one way the verb could silently do nothing. Without a `MaterialApp`,
   // because a `Navigator`'s route takes focus on its own; an app with nothing
   // focusable leaves the keystroke at the root scope, above every binding.
@@ -365,6 +393,8 @@ void main() {
 Widget _app(Widget child) => MaterialApp(
   home: Scaffold(body: Center(child: child)),
 );
+
+final _modifiers = {LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.metaLeft};
 
 /// Which of its regions the mouse is over.
 class _Regions {

@@ -474,7 +474,9 @@ class Drive {
   /// thing that happens to accompany it. So `key('a')` into a focused
   /// `TextField` leaves it empty, here and in a real app; [enterText] is the
   /// verb that types. What this is for is `escape`, `tab`, the arrows,
-  /// `enter`, and every `Shortcuts` binding the app declares.
+  /// `enter`, and every `Shortcuts` binding the app declares. The key event
+  /// still carries the character a keyboard would, for a widget that reads
+  /// it: `f` is "f", `shift+f` is "F".
   ///
   /// `flutter_test`'s `simulateKeyDownEvent` cannot be used here, which is why
   /// this reimplements it. It always also sends the raw key message, and it
