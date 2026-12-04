@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Scenarios and drive: `key` sends the character a keyboard types. `f` is
+  "f" and `shift+f` is "F". A widget that reads the key event's character,
+  such as a menu that filters on keys, used to get "F" for `f`, and nothing
+  for `shift+f`.
+
 - Run: a launch on a device missing from the device list takes the list again
   when the entry point has a flavor per platform, and refuses with the flavors
   to choose from if the device is still missing. It used to build without the
