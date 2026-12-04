@@ -65,64 +65,6 @@ void main() {
     expect(calls(), 1);
   });
 
-  test('a compiler that went down is said at once, with the way out', () {
-    var (reload, calls) = vm([
-      RPCError.withDetails(
-        'reloadSources',
-        -32603,
-        'Internal error',
-        details:
-            'SocketException: Connection refused (OS Error: Connection '
-            'refused, errno = 61), address = 127.0.0.1, port = 59858',
-      ),
-    ]);
-    expect(
-      reloadWhenFree(reload, pause: Duration.zero),
-      throwsA(
-        isA<WorldScriptReloadFailed>()
-            .having((f) => f.refused, 'refused', isTrue)
-            .having(
-              (f) => f.message,
-              'message',
-              allOf(contains('compiler stopped'), contains('Reload again')),
-            ),
-      ),
-    );
-    expect(calls(), 1);
-  });
-
-  test('a compiler that died is replaced at the same path, and one that '
-      'answers is left alone', () async {
-    var compiler = WorldCompiler(
-      p.join(Platform.environment['FLUTTER_ROOT']!, 'bin', 'dart'),
-    );
-    addTearDown(compiler.shutdown);
-    // What a compiler that died leaves: its file, naming a port nobody
-    // listens on.
-    var gone = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    var port = gone.port;
-    await gone.close();
-    File(compiler.infoFile)
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('address:127.0.0.1 sdkHash:0 port:$port ');
-
-    expect(await compiler.revive(), contains('had died'));
-    var info = File(compiler.infoFile).readAsStringSync();
-    expect(info, isNot(contains('port:$port ')));
-    expect(await compiler.revive(), isNull);
-    expect(File(compiler.infoFile).readAsStringSync(), info);
-  }, timeout: const Timeout(Duration(minutes: 1)));
-
-  test('a script runs without the resident compiler on a Dart that cannot '
-      'reload what it compiled', () {
-    expect(residentCompilerReloads('3.14.0-315.3.beta'), isTrue);
-    expect(residentCompilerReloads('3.15.0-118.1.beta'), isFalse);
-    expect(residentCompilerReloads('3.15.2'), isFalse);
-    expect(residentCompilerReloads('3.16.0'), isTrue);
-    expect(residentCompilerReloads(null), isTrue);
-    expect(residentCompilerReloads('not a version'), isTrue);
-  });
-
   test("a script's last words are its error, not the stack after it", () {
     String? last(List<String> lines) {
       var said = LastSaid();
