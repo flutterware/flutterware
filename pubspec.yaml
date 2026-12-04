@@ -16,6 +16,8 @@ workspace:
   - fixtures/world_lab/app
   - fixtures/world_lab/server
   - fixtures/pages_site
+  - fixtures/code_asset/app
+  - fixtures/code_asset/library
   - examples/brewline
   - web_demo
   - site

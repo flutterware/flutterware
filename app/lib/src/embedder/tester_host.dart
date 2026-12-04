@@ -686,6 +686,9 @@ class TesterHost {
       cache: _cache,
       rootPackageRoot: packageRoot,
       packageConfigPath: _packageConfig!,
+      // The guest runs as a test in [packageRoot], where a package that loads
+      // its own library looks for what `flutter test` installs.
+      installForFlutterTest: true,
     ).build(_assetsDir!);
     if (sync.changed) onLog?.call('[${program.name}] the asset bundle changed');
     return sync.changed;

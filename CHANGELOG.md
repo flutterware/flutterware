@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Scenarios and previews: a library that a dependency's build hook builds now
+  loads in a checkout where `flutter test` has never run, such as a fresh clone
+  or the base side of `fw compare`. A run installs the libraries in
+  `build/native_assets/<os>/` with a `native_assets.json`, as `flutter test`
+  does, because some packages open their library from there under a test.
+
 - Renders: a document can be made of designed pages. `RenderContext.addPage`
   captures a widget as one page of a `pw.Document`, scaled to the page format,
   and the pages share their fonts and images. See
