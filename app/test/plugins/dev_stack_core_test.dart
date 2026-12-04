@@ -1,7 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:flutterware/src/log_client.dart';
@@ -94,6 +94,19 @@ void main() {
     };
   }
 
+  /// Winds every cached reading back by [age] on disk: what a cache left by a
+  /// process that looked [age] ago reads like to the next one.
+  void ageCache(Duration age) {
+    var file = File(stackCachePath(runDir.path, project.path));
+    var json = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+    for (var reading in (json['services']! as Map).values) {
+      (reading as Map)['checkedAt'] = DateTime.now()
+          .subtract(age)
+          .toIso8601String();
+    }
+    file.writeAsStringSync(jsonEncode(json));
+  }
+
   setUp(() {
     runDir = Directory.systemTemp.createTempSync('fw-stack-run-');
     project = Directory.systemTemp.createTempSync('fw-stack-project-');
@@ -129,7 +142,7 @@ void main() {
   });
 
   group('computeAll', () {
-    test('spawns nothing — the budget is a file read', () async {
+    test('spawns nothing for a stack nobody has checked', () async {
       var core = coreWith(localEnvConfig());
       await core.computeAll();
       expect(ran, isEmpty);
@@ -176,39 +189,73 @@ void main() {
       second.dispose();
     });
 
-    /// A consumer stopped their stack one evening; sixteen hours later the
-    /// status tool still answered `up` in a good tone for every service. The
-    /// only thing saying otherwise was the panel's `Checked: 16h ago`, which a
-    /// brief reply drops.
-    test('an old cached reading is history: neutral, with its age', () async {
+    /// A consumer tore their stack down; days later the status tool still
+    /// answered `up · 5d ago`, which was read as up, and the app's sign-in
+    /// failed with `Connection refused`. An old reading is checked again
+    /// before it is reported.
+    test('an old cached reading is checked again', () async {
       var first = coreWith(localEnvConfig());
       responses['stack doctor'] = ProcessResult(0, 0, 'All checks passed.', '');
       await first.service.refresh();
       first.dispose();
+      ageCache(const Duration(days: 5));
 
-      var later = clock.now().add(const Duration(hours: 16));
-      await withClock(Clock.fixed(later), () async {
-        var second = coreWith(localEnvConfig());
-        await second.computeAll();
-        // Still within the budget: the age is read off the cache, and nothing
-        // goes to look.
-        expect(ran.length, 1);
-        expect(second.report.status, const Status.neutral('up · 16h ago'));
-        var text = second.report.view.toText();
-        expect(text, contains('Checked: 16h ago'));
-        expect(
-          text,
-          contains(
-            'Last checked 16h ago. `fw run dev_stack status` checks again.',
-          ),
-        );
+      responses['stack doctor'] = ProcessResult(0, 1, '', 'nothing running');
+      var second = coreWith(localEnvConfig());
+      await second.computeAll();
+      expect(ran.length, 2);
+      expect(second.report.status, const Status.neutral('down'));
+      expect(second.report.view.toText(), isNot(contains('Last checked')));
+      second.dispose();
 
-        // A surface that watches re-reads every interval, so what it holds is
-        // the state, from the moment it mounts.
-        second.watch();
-        expect(second.report.status, const Status.good('up'));
-        second.dispose();
-      });
+      // The new reading is the cache: the next status call within the minute
+      // reads it and goes nowhere.
+      var third = coreWith(localEnvConfig());
+      await third.computeAll();
+      expect(ran.length, 2);
+      expect(third.report.status, const Status.neutral('down'));
+      third.dispose();
+    });
+
+    test('an old reading whose probe is slow keeps its age', () async {
+      var first = coreWith(localEnvConfig());
+      responses['stack doctor'] = ProcessResult(0, 0, 'All checks passed.', '');
+      await first.service.refresh();
+      first.dispose();
+      ageCache(const Duration(hours: 16));
+
+      DevStackCore.recheckWithin = const Duration(milliseconds: 20);
+      addTearDown(
+        () => DevStackCore.recheckWithin = const Duration(seconds: 5),
+      );
+      var held = Completer<ProcessResult>();
+      var second = coreWith(localEnvConfig())
+        ..scriptProcess((command, {workingDirectory}) {
+          ran.add(command);
+          return held.future;
+        });
+      await second.computeAll();
+      expect(ran.length, 2, reason: 'it went to look');
+      expect(second.report.status, const Status.neutral('up · 16h ago'));
+      var text = second.report.view.toText();
+      expect(text, contains('Checked: 16h ago'));
+      expect(
+        text,
+        contains(
+          'Last checked 16h ago. `fw run dev_stack status` checks again.',
+        ),
+      );
+
+      // The probe was left running. Its answer comes after the status call
+      // that asked is over, and still reaches the next one.
+      second.dispose();
+      held.complete(ProcessResult(0, 1, '', 'nothing running'));
+      await pumpEventQueue();
+      var third = coreWith(localEnvConfig());
+      await third.computeAll();
+      expect(ran.length, 2, reason: 'the late answer is the cache');
+      expect(third.report.status, const Status.neutral('down'));
+      third.dispose();
     });
 
     test('a reading taken a moment ago is the state, not history', () async {

@@ -164,11 +164,47 @@ class DevStackCore extends PluginCore {
 
   var _loadedCache = false;
 
+  /// Loads the cache, then checks again every reading in it that is old
+  /// enough to be history.
+  ///
+  /// The one place this core spawns outside an action, which
+  /// [PluginCore.computeAll]'s budget allows only for what it says. An old
+  /// reading presented with its age was still read as the state: a stack
+  /// torn down days before answered `up · 5d ago`, and the app's sign-in
+  /// failed with `Connection refused`. A probe is the one cheap call that
+  /// settles it, so a service whose reading is older than [stackFreshFor] is
+  /// probed, all of them at once, and only then: the answer is cached, so a
+  /// minute of status calls pays for one probe. A probe that has not answered
+  /// within [recheckWithin] is left running, and the reading keeps its age.
+  /// Its answer still goes into the cache when it comes, even once the status
+  /// call that asked has disposed this core.
   @override
   Future<void> computeAll() async {
     _loadCache();
     _readHistory();
+    var stale = [
+      for (var service in _services)
+        if (!service.reading.state.isMoving &&
+            service.ageIfOld(service.reading) != null)
+          service,
+    ];
+    if (stale.isEmpty) return;
+    var cachePath = _cachePath;
+    await Future.wait([
+      for (var service in stale)
+        service.refresh().then((reading) {
+          // A disposed service adopts nothing, so the cache would never hear
+          // of it, and every later status call would pay for the same probe.
+          if (isDisposed && reading.at != service.reading.at) {
+            _cacheOne(cachePath, service.id, reading);
+          }
+        }),
+    ]).timeout(recheckWithin, onTimeout: () => const []);
   }
+
+  /// How long [computeAll] waits for an old reading to be checked again.
+  @visibleForTesting
+  static Duration recheckWithin = const Duration(seconds: 5);
 
   /// Starts polling every service, and stops when the last watcher leaves.
   ///
@@ -498,6 +534,28 @@ class DevStackCore extends PluginCore {
     } on Object {
       // Best effort. A read-only home directory costs freshness on the next
       // cold start, not correctness now.
+    }
+  }
+
+  /// Writes one service's reading into the cache at [path], leaving the other
+  /// readings there as they are: what this core holds of them may be older
+  /// than what another process wrote since.
+  static void _cacheOne(String path, String id, StackReading reading) {
+    try {
+      var file = File(path);
+      var readings = <String, StackReading>{};
+      if (file.existsSync()) {
+        var json = jsonDecode(file.readAsStringSync());
+        if (json is Map) {
+          readings.addAll(
+            StackCache.fromJson(json.cast<String, Object?>()).readings,
+          );
+        }
+      }
+      readings[id] = reading;
+      file.writeAsStringSync(jsonEncode(StackCache(readings).toJson()));
+    } on Object {
+      // Best effort, as in [_writeCache].
     }
   }
 

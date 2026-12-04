@@ -93,7 +93,10 @@ on its own. For anything the signature can't say, annotate it in
 
 A flavored app lists its flavors on the package with `flavors:`, and each
 entry point names the one it's built with: `Entrypoint(…, flavor: 'staging')`,
-or `flavorByPlatform:` when that differs between Android and iOS.
+or `flavorByPlatform:` when that differs between Android and iOS. To pick from
+`flavorByPlatform:`, flutterware needs the device's platform. A launch on a
+device missing from the device list takes the list again first, and refuses if
+the device is still not in it. Pass `flavor` to launch it anyway.
 
 ## Drive it
 

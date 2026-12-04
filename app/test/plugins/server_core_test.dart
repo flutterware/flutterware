@@ -80,6 +80,26 @@ void main() {
     expect(core.servers.map((s) => s.handle.name), ['api']);
   });
 
+  /// A server killed without removing its handle was reported as
+  /// `1 running · pid 4242 · http://localhost:8080` for days, while nothing
+  /// listened on that port and no process 4242 existed.
+  test('a server whose process is gone is not running', () async {
+    var gone = await Process.start('true', const []);
+    await gone.exitCode;
+    var ghost = ServerInspector.start(
+      runDir: runDir.path,
+      projectRoot: project.path,
+      name: 'ghost',
+      pid: gone.pid,
+    );
+    addTearDown(ghost.stop);
+    await ghost.published;
+
+    await core.computeAll();
+    expect(core.servers.map((s) => s.handle.name), ['api']);
+    expect(core.report.status.message, '1 running');
+  });
+
   test('the requests action returns the correlated waterfall', () async {
     inspector.addEvent('http', {
       'method': 'GET',
@@ -296,11 +316,15 @@ void main() {
     await _until(() => core.servers.single.events.length == 1);
 
     await inspector.stop();
+    // A pid of its own, and one that is there: a handle naming a process
+    // that is gone is not a server at all.
+    var restarted = await Process.start('sleep', const ['30']);
+    addTearDown(restarted.kill);
     var successor = ServerInspector.start(
       runDir: runDir.path,
       projectRoot: project.path,
       name: 'api',
-      pid: pid + 1,
+      pid: restarted.pid,
     );
     addTearDown(successor.stop);
     await successor.published;

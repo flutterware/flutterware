@@ -1,5 +1,14 @@
 ## Unreleased
 
+- Run: a launch on a device missing from the device list takes the list again
+  when the entry point has a flavor per platform, and refuses with the flavors
+  to choose from if the device is still missing. It used to build without the
+  platform's flavor, and the build failed minutes later.
+- Dev stack: a status call checks a reading again when it is more than a
+  minute old, waiting up to 5 seconds. A stack torn down days before used to
+  read `up · 5d ago`.
+- Server: a server whose process is gone is no longer counted as running.
+
 - Scenarios and previews: a library that a dependency's build hook builds now
   loads in a checkout where `flutter test` has never run, such as a fresh clone
   or the base side of `fw compare`. A run installs the libraries in
