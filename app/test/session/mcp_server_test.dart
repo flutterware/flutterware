@@ -415,13 +415,16 @@ void main() {
 
     /// A consumer stopped their stack one evening; the next afternoon the
     /// brief status still answered `up` in a good tone, and the one row saying
-    /// when that was read is in the view, which brief drops. The status line
-    /// has to carry the age itself.
+    /// when that was read is in the view, which brief drops. An old reading
+    /// is checked again first, and one whose check does not come back in time
+    /// carries its age on the status line itself.
     test('an old stack reading says its age in the brief status', () async {
       var runDir = Directory.systemTemp.createTempSync('fw-mcp-stack-');
       DevStackCore.runDirProvider = () => runDir.path;
+      DevStackCore.recheckWithin = Duration.zero;
       addTearDown(() {
         DevStackCore.runDirProvider = flutterwareRunDir;
+        DevStackCore.recheckWithin = const Duration(seconds: 5);
         runDir.deleteSync(recursive: true);
       });
       Future<Map<String, Object?>> status() async => _decode(

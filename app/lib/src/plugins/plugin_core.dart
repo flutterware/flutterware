@@ -102,8 +102,8 @@ abstract class PluginCore {
   /// files and deliberately does not start the compile loop (see
   /// `PreviewsCore.track`).
   ///
-  /// Dependencies is the one core that cannot, and shows what the exception
-  /// has to cost. Only pub knows the resolution, so it shells out — but the
+  /// Two cores cannot. Dependencies shows what the exception has to cost.
+  /// Only pub knows the resolution, so it shells out — but the
   /// answer is a pure function of the lockfile and the package config, so
   /// `PubDepsStore` caches it against a hash of both and the warm path is a
   /// file read. Before that store existed it was the largest cost in
@@ -111,6 +111,11 @@ abstract class PluginCore {
   /// declared package. A core that must spawn something owes the same two
   /// things — one process for the whole answer, and a cache keyed by what the
   /// answer actually depends on.
+  ///
+  /// The dev stack is the other. Its cache holds what the stack was, and an
+  /// old reading read as the state even with its age beside it, so a reading
+  /// older than a minute is probed again, with a time limit: one probe per
+  /// service, and the new reading is the cache for the next minute.
   ///
   /// The budget is what lets every surface call this freely — `fw status`, MCP,
   /// and search warming its index when the palette opens. A plugin that cannot

@@ -314,10 +314,11 @@ class RunCore extends PluginCore {
   /// thing. They did not before: the action stopped at the entry point's
   /// declaration and never looked at the pubspec.
   ///
-  /// [device] is an id from the cache; one the cache has never mentioned is
-  /// still launchable (see `_checkDevice`) and resolves without the pairing,
-  /// as does no device at all — which is what the `entrypoints` report asks,
-  /// since its answer describes the entry point rather than a launch.
+  /// [device] is an id from the cache; one the cache has never mentioned
+  /// resolves without the pairing, as does no device at all — which is what
+  /// the `entrypoints` report asks, since its answer describes the entry
+  /// point rather than a launch. The `launch` action does not let that
+  /// happen to a pairing: see `_identifyDevice`.
   ({String? flavor, FlavorSource source}) flavorFor(
     String package,
     EntrypointRef entry, {
@@ -844,7 +845,11 @@ class RunCore extends PluginCore {
                   'The `--flavor` to build. Defaults to what the entry point '
                   'declares. A project with product flavors cannot be built '
                   'without one at all — unlike a define, leaving it out is a '
-                  'build failure rather than a default value.',
+                  'build failure rather than a default value. An entry point '
+                  'with a flavor per platform needs the device in the device '
+                  'list to choose one; for a device missing from it, the '
+                  'launch takes the list again, and refuses if it is still '
+                  'missing, unless this is passed.',
             ),
             const ActionParameter(
               'dartDefines',
@@ -2602,6 +2607,9 @@ class RunCore extends PluginCore {
       arguments['package'] as String?,
       arguments['entrypoint'] as String?,
     );
+    if (arguments['flavor'] is! String && entry.flavorByPlatform.isNotEmpty) {
+      await _identifyDevice(device, package, entry);
+    }
     _checkDevice(device, entry);
     var defines = PreviewsCore.parsePairs(arguments['dartDefines']);
     var knobs = PreviewsCore.parsePairs(arguments['knobs']);
@@ -2855,6 +2863,67 @@ class RunCore extends PluginCore {
         'name ${names.map((name) => '"$name"').join(', ')}. Give them distinct '
         'names in tool/flutterware.dart';
   }
+
+  /// Puts [device] in the list before a flavor is chosen for it, when [entry]
+  /// builds a different flavor per platform.
+  ///
+  /// A device the list has never mentioned is launchable, but its platform is
+  /// unknown, and [flavorFor] then falls back past the pairing. That built an
+  /// iPhone with no scheme and an Android emulator with plain
+  /// `assembleDebug`, each failing minutes later with nothing about the
+  /// flavor in the error. So the list is taken again, and a device still
+  /// missing from it is refused with the flavors there are to choose from.
+  Future<void> _identifyDevice(
+    String device,
+    String package,
+    EntrypointRef entry,
+  ) async {
+    bool listed() => devices.any((candidate) => candidate.id == device);
+    if (listed() || readOnly != null) return;
+    String? why;
+    try {
+      await (debugRefreshDevices ?? _refreshDevices)().timeout(
+        identifyDeviceWithin,
+      );
+    } on TimeoutException {
+      why =
+          'the flutter daemon did not answer within '
+          '${identifyDeviceWithin.inSeconds} seconds';
+    } on Object catch (e) {
+      why = 'the flutter daemon could not start: $e';
+    }
+    if (!isLive) _cache = DeviceCache.read(runDir, files: files);
+    if (listed()) return;
+    var paired = [
+      for (var MapEntry(key: platform, value: flavor)
+          in entry.flavorByPlatform.entries)
+        '$flavor on ${platform.name}',
+    ];
+    var otherwise = flavorFor(package, entry).flavor;
+    throw RunRefusal(
+      '$device is not in the device list'
+      '${why == null ? ', even taken again just now' : ', and $why'}, so '
+      'flutterware cannot tell which platform it is. ${entry.name} builds '
+      '${paired.join(', ')}, and ${otherwise ?? 'no flavor'} on the others. '
+      'Pass `flavor` with the one to build, or an empty `flavor` to build '
+      'without one.',
+    );
+  }
+
+  Future<void> _refreshDevices() async {
+    await (await _acquireDaemon()).refresh();
+  }
+
+  /// Stands in for asking the flutter daemon, in a test. It is expected to
+  /// leave its answer where the daemon would: in the device cache.
+  @visibleForTesting
+  Future<void> Function()? debugRefreshDevices;
+
+  /// How long a launch waits for the device list to be taken again. A cold
+  /// daemon finds an iPhone in a few seconds; one that never answers is a
+  /// wireless device the daemon cannot reach.
+  @visibleForTesting
+  static Duration identifyDeviceWithin = const Duration(seconds: 30);
 
   /// Refuses a device [entry] declared it cannot run on.
   ///

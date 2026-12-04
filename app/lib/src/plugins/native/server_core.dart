@@ -67,9 +67,7 @@ class ServerCore extends PluginCore {
   );
 
   @override
-  Future<void> computeAll() async {
-    _scan();
-  }
+  Future<void> computeAll() => _scanAsync();
 
   /// Starts live tracking: attach to every announced server, watch the run
   /// dir for handles appearing and disappearing. Idempotent; called by the
@@ -1037,9 +1035,17 @@ abstract class ServerAttachment {
 class LiveServerSource implements ServerSource {
   const LiveServerSource();
 
+  /// The handles whose process is still there. A server that died without
+  /// removing its handle was counted as running for days, pid and address
+  /// included, beside a stack whose own probe said nothing was listening.
   @override
-  Future<List<ServerHandle>> scan({required String underRoot}) async =>
-      scanServerHandles(ServerCore.runDirProvider(), underRoot: underRoot);
+  Future<List<ServerHandle>> scan({required String underRoot}) async => [
+    for (var handle in scanServerHandles(
+      ServerCore.runDirProvider(),
+      underRoot: underRoot,
+    ))
+      if (processExists(handle.pid)) handle,
+  ];
 
   @override
   Stream<void>? watch() =>

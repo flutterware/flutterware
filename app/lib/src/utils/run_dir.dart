@@ -372,14 +372,19 @@ bool _handleProcessIsAlive(Map<String, Object?> json) {
 /// another user reads as dead. Recycling matters whenever the answer decides
 /// an *action* — a handle lives on disk for up to a day, and a busy machine
 /// recycles pids well inside that — which is what [isProcessCurrent] is for.
-bool isProcessAlive(int pid) {
+bool isProcessAlive(int pid) => processExists(pid) && !_isZombie(pid);
+
+/// Whether [pid] names a process this user could signal: [isProcessAlive]
+/// without asking `ps` about zombies, so it spawns nothing. For a report,
+/// which may not spawn: a pid this says is gone certainly is, while one it
+/// says exists may be a zombie or a recycled number.
+bool processExists(int pid) {
   if (pid <= 0) return false;
   try {
-    if (!Process.killPid(pid, ProcessSignal.sigcont)) return false;
+    return Process.killPid(pid, ProcessSignal.sigcont);
   } on Object {
     return false;
   }
-  return !_isZombie(pid);
 }
 
 /// Whether [pid] has exited and is only waiting to be collected. False where

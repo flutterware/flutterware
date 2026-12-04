@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -2182,6 +2183,139 @@ void main({int serverPort = 1, Backend backend = Backend.dev}) {}
       // without the pairing rather than guessing a platform.
       expect(core.flavorFor('app', entry, device: 'shy').flavor, 'local');
       expect(core.flavorFor('app', entry).flavor, 'local');
+    });
+
+    /// An emulator booted after the last `devices --refresh` was built with
+    /// plain `assembleDebug`, and an iPhone with no scheme: the pairing was
+    /// dropped because the list could not say what platform they were, and
+    /// the build failed minutes later saying nothing about the flavor.
+    group('a launch on a device missing from the list', () {
+      Map<String, Object?> kiosk() => {
+        'packages': [
+          {
+            'path': 'app',
+            'entrypoints': [
+              {
+                'path': 'lib/main_kiosk.dart',
+                'name': 'Kiosk',
+                'flavor': 'local',
+                'flavorByPlatform': {'mobile': 'kioskLocal'},
+              },
+            ],
+          },
+        ],
+      };
+
+      const mac = DaemonDevice(id: 'mac', platformType: 'macos');
+      const emulator = DaemonDevice(
+        id: 'emulator-5554',
+        platformType: 'android',
+      );
+
+      setUp(() {
+        _writePackage(worktree, 'app', {
+          'lib/main_kiosk.dart': 'void main() {}',
+          'pubspec.yaml': 'name: app\n',
+        });
+        DeviceCache.write(runDir.path, [mac]);
+      });
+
+      tearDown(
+        () => RunCore.identifyDeviceWithin = const Duration(seconds: 30),
+      );
+
+      /// The run id carries the flavor (`runHandleKey`), which is what says
+      /// which one was built.
+      Future<String> launchedRun(Map<String, Object?> arguments) async {
+        var result =
+            (await core.invoke(
+                  'launch',
+                  arguments: {...arguments, 'wait': false},
+                ))!
+                as RunLaunchResult;
+        var run = result.app.run;
+        var launcher = int.parse(run.split('-').last);
+        addTearDown(() async {
+          Process.killPid(launcher);
+          while (isProcessAlive(launcher)) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+        });
+        return run;
+      }
+
+      String keyFor(String? flavor) => runHandleKey(
+        worktree.path,
+        'emulator-5554',
+        'lib/main_kiosk.dart',
+        flavor,
+      );
+
+      test("takes the list again and builds its platform's flavor", () async {
+        core = _coreFor(worktree, config: kiosk());
+        var asked = 0;
+        core.debugRefreshDevices = () async {
+          asked++;
+          DeviceCache.write(runDir.path, [mac, emulator]);
+        };
+
+        var run = await launchedRun({'device': 'emulator-5554'});
+
+        expect(asked, 1);
+        expect(run, startsWith('${keyFor('kioskLocal')}-'));
+      });
+
+      test('refuses, naming the flavors, when it is still missing', () async {
+        core = _coreFor(worktree, config: kiosk());
+        core.debugRefreshDevices = () async {};
+
+        await expectLater(
+          core.invoke('launch', arguments: {'device': 'emulator-5554'}),
+          throwsA(
+            isA<RunRefusal>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('emulator-5554 is not in the device list'),
+                contains('Kiosk builds kioskLocal on mobile'),
+                contains('local on the others'),
+                contains('`flavor`'),
+              ),
+            ),
+          ),
+        );
+        expect(scanRunHandles(runDir.path), isEmpty);
+      });
+
+      test('says so when the device list does not answer', () async {
+        core = _coreFor(worktree, config: kiosk());
+        RunCore.identifyDeviceWithin = const Duration(milliseconds: 20);
+        core.debugRefreshDevices = () => Completer<void>().future;
+
+        await expectLater(
+          core.invoke('launch', arguments: {'device': 'emulator-5554'}),
+          throwsA(
+            isA<RunRefusal>().having(
+              (e) => e.message,
+              'message',
+              contains('did not answer within'),
+            ),
+          ),
+        );
+      });
+
+      test('asks nothing when the caller passes a flavor', () async {
+        core = _coreFor(worktree, config: kiosk());
+        core.debugRefreshDevices = () async =>
+            fail('the caller chose the flavor, so the platform is moot');
+
+        var run = await launchedRun({
+          'device': 'emulator-5554',
+          'flavor': 'kioskLocal',
+        });
+
+        expect(run, startsWith('${keyFor('kioskLocal')}-'));
+      });
     });
 
     test('the pairing is echoed as written, unknown keys dropped', () async {
