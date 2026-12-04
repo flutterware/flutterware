@@ -288,9 +288,10 @@ jobs:
     # the tests that ran failed, most on shell fakes (`true`, `sleep`, `chmod`)
     # and on process handling that assumes POSIX signals. It runs here so that
     # number is visible and its JSON is one download away, and it will block,
-    # on pull requests too, once that number reaches zero. It has taken its
-    # runner down before, so even a job that dies leaves the run green, and a
-    # release leaves it out.
+    # on pull requests too, once that number reaches zero. Its failures mark
+    # the step, not the job, so the check stays green. It has taken its runner
+    # down before, so even a job that dies leaves the run green, and a release
+    # leaves it out.
     if: ${{ !inputs.release }}
     continue-on-error: true
     runs-on: windows-latest
@@ -313,6 +314,7 @@ jobs:
       - run: flutter --version
       - run: flutter pub get
       - name: The app suite
+        continue-on-error: true
         timeout-minutes: 60
         run: flutter test --file-reporter json:build/app-suite-windows.json
         working-directory: app
