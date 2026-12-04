@@ -1,0 +1,326 @@
+name: Nightly
+
+# The checks a pull request does not wait for, run every night on master, from
+# the Actions tab by hand, and by the release workflow before it publishes:
+#
+#   - the app test files tagged `slow` (see `app/dart_test.yaml`);
+#   - the Linux and Windows twins of checks that pull requests run on macOS
+#     or Linux only;
+#   - installing the package from its archive, on the pin and on the newest
+#     stable;
+#   - the pub.dev score on the newest stable, which pub.dev grades with;
+#   - the app suite on Windows, which reports and does not block.
+#
+# The newest stable moves without this repository changing, which is one
+# reason this runs every night rather than only after a change.
+#
+# GitHub emails a failed scheduled run to whoever last changed the `cron` line.
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: Leave out what reports and does not block.
+        type: boolean
+        default: false
+  # A pull request that changes this file runs it, so a mistake here shows on
+  # the pull request rather than in the next night's run.
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  slow_app_suite:
+    name: Slow app tests on macOS
+    # The files the app suite jobs leave out. Each starts a compiler and a
+    # flutter_tester of its own, and beside other test files on a three-core
+    # runner they ran past their timeouts, so here they run one at a time.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.pin.outputs.version }}
+          channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - name: The test files tagged slow, one at a time
+        run: |
+          files=$(grep -rl --include='*_test.dart' -E "^@Tags\(\[.*'slow'" test | sort)
+          echo "$(echo "$files" | wc -l | tr -d ' ') test files"
+          flutter test --concurrency=1 $files
+        working-directory: app
+
+  install:
+    name: Install from the archive (${{ matrix.sdk }})
+    # Every other job starts flutterware from this checkout, which the launcher
+    # treats as a path dependency: no copy, no `pub get` of its own, nothing
+    # `.pubignore` leaves out. Everyone who installs it from pub.dev takes the
+    # other branch, and that branch broke twice with nothing here seeing it —
+    # the archive named workspace members it did not carry, and it left out two
+    # shaders the studio's pubspec declares. This stages exactly what
+    # `pub publish` would upload inside the pub cache, runs
+    # `dart run flutterware --version` against it and builds the studio there,
+    # which is a first run short of opening the window.
+    #
+    # Twice: on the pin, and on the newest stable, because that is what most
+    # people install with and what pub.dev grades with — and the pin is a beta.
+    # A stable Flutter exported less than the pin once (`ScrollCacheExtent`),
+    # and the studio did not compile for anyone on it. Unpinned on purpose: a
+    # new stable that breaks this is a new stable that breaks every install.
+    #
+    # Nightly rather than on every pull request: what breaks it is a change to
+    # what the archive carries, which is rare, and each run takes one of the
+    # five macOS runners the organisation's plan allows at once. A release
+    # runs it before it publishes.
+    #
+    # macOS: the studio's own platform, and the one previews run live on.
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [pin, stable]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.sdk == 'pin' && steps.pin.outputs.version || '' }}
+          channel: ${{ matrix.sdk == 'pin' && steps.pin.outputs.channel || 'stable' }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - run: dart tool/publish/install_check.dart --gui
+
+  pub_score_stable:
+    name: pub.dev score (${{ matrix.sdk }})
+    # **Full marks, enforced.** The published 0.5.1 sat at 50/160 for two years
+    # — it failed static analysis against a Flutter that had moved under it, so
+    # pana could not infer platform support and the pub.dev page showed no
+    # platform chips at all. Nothing in this repo noticed, because nothing here
+    # was looking. This job is what looks.
+    #
+    # It asserts `granted == max` rather than `>= 160`. The rubric is pana's and
+    # it moves: the same package scored out of 130 before pana added categories.
+    # A number hard-coded here would be a number to forget; "lose no points" is
+    # the actual policy and it survives the rubric changing.
+    #
+    # The main workflow scores it on the pin; this is the newest stable,
+    # because stable is what pub.dev grades with and the pin is a beta. An
+    # analyzer a release ahead can report a diagnostic the other does not,
+    # and the score that counts is the one pub.dev computes.
+    #
+    # Ubuntu, not macOS: pana compiles nothing and renders nothing, so the
+    # expensive runner buys it nothing.
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [stable]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The same pin every other job reads, for the same reason.
+      - name: Read the pinned Flutter version
+        id: pin
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.sdk == 'pin' && steps.pin.outputs.version || '' }}
+          channel: ${{ matrix.sdk == 'pin' && steps.pin.outputs.channel || 'stable' }}
+      - run: flutter --version
+      # Pinned on purpose. pana is the grader, and an unpinned grader means a
+      # release on somebody else's schedule can turn this repo red on a morning
+      # nobody touched it. Bumping it is a deliberate act, and the bump is where
+      # a new category gets read and answered.
+      - run: dart pub global activate pana 0.23.19
+      - name: Score the package
+        run: dart pub global run pana --no-warning --json . > pana.json
+      - name: Lose no points
+        run: |
+          granted=$(jq '[.report.sections[].grantedPoints] | add' pana.json)
+          max=$(jq '[.report.sections[].maxPoints] | add' pana.json)
+          echo "## pub.dev score: $granted / $max" >> "$GITHUB_STEP_SUMMARY"
+          echo '' >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.report.sections[]
+                 | "- \(.grantedPoints)/\(.maxPoints) \(.status) — \(.title)"' \
+            pana.json | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$granted" != "$max" ]; then
+            echo "::error::pana scores $granted/$max. Every section has to be full."
+            # The summaries of what did not pass, so the log says why rather
+            # than only that.
+            jq -r '.report.sections[] | select(.status != "passed") | .summary' pana.json
+            exit 1
+          fi
+          echo "pana: $granted/$max"
+
+  scene_export_linux:
+    name: 3D export on Linux
+    # The 3D lane, walked: a scene with a model, two screens and a crossfade,
+    # rendered frame by frame through flutter_scene on the tester. The previews
+    # audit renders the 3D probes as stills; this is the motion, off macOS.
+    # Both files are tagged `slow`, so on macOS they run in the job above.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.pin.outputs.version }}
+          channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter test test/previews/showcase_export_test.dart test/previews/phone_rig_probe_test.dart
+        working-directory: app
+
+  previews_audit_windows:
+    name: Previews audit on Windows
+    # The twin of the Linux audit every pull request runs, and it exists for a sharper reason than symmetry:
+    # until 2026-08-26 previews and scenarios did not run on Windows *at all*.
+    # Every compile died inside the front end on `StandardFileSystem only
+    # supports file:* and data:* URIs` — a bare `C:\...` handed to something
+    # that parses URIs reads as the scheme `c:` — and the audit reported the
+    # package unreachable with a bare `Bad state: No elements`. Nothing caught
+    # it because nothing ran previews on Windows.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v2
+      - name: Read the pinned Flutter version
+        id: pin
+        shell: bash
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.pin.outputs.version }}
+          channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - run: dart run flutterware_app:fw run previews audit
+        working-directory: fixtures/probe_app
+      # Scenarios share the harness previews audit on, so a Windows break in
+      # either is usually a break in both — but only this one spawns a run.
+      - run: dart run flutterware_app:fw run scenarios run --steps=none
+        working-directory: fixtures/probe_app
+
+  scene_export_windows:
+    name: 3D export on Windows
+    # The Linux 3D export's twin. This runner takes five to six times as long
+    # over these frames as the macOS runner does.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        shell: bash
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.pin.outputs.version }}
+          channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      # The 3D lane on Windows. One file a step, unlike Linux: run together
+      # they exited 1 with all nine tests passing, no error printed, six of
+      # the results uncounted and a flutter_tester left orphaned — a suite
+      # that did not shut down cleanly rather than a test that failed. Split,
+      # the next red says which file owns it.
+      - run: flutter test test/previews/showcase_export_test.dart
+        working-directory: app
+      - run: flutter test test/previews/phone_rig_probe_test.dart
+        working-directory: app
+      # The probe writes every frame of every walk; when a walk is not
+      # order-free on this runner and nowhere else, the pictures are the
+      # only way to see what differed.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: phone-rig-probe-frames
+          path: app/build/phone_rig_probe
+
+  app_suite_windows:
+    name: App suite on Windows, reported
+    # It does not block yet: measured 2026-09-14 on a Windows laptop, 210 of
+    # the tests that ran failed, most on shell fakes (`true`, `sleep`, `chmod`)
+    # and on process handling that assumes POSIX signals. It runs here so that
+    # number is visible and its JSON is one download away, and it will block,
+    # on pull requests too, once that number reaches zero. Its failures mark
+    # the step, not the job, so the check stays green. It has taken its runner
+    # down before, so even a job that dies leaves the run green, and a release
+    # leaves it out.
+    if: ${{ !inputs.release }}
+    continue-on-error: true
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        shell: bash
+        run: |
+          version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+          if [ -z "$version" ]; then echo "::error::.fvmrc names no Flutter version"; exit 1; fi
+          case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.pin.outputs.version }}
+          channel: ${{ steps.pin.outputs.channel }}
+          pub-cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - name: The app suite
+        continue-on-error: true
+        timeout-minutes: 60
+        run: flutter test --file-reporter json:build/app-suite-windows.json
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-suite-windows
+          path: app/build/app-suite-windows.json
+          if-no-files-found: ignore

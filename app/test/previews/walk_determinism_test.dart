@@ -1,3 +1,4 @@
+@Tags(['slow'])
 @Timeout(Duration(minutes: 6))
 library;
 

@@ -12,8 +12,10 @@ name: Release
 # release names what master already says. Then, in order:
 #
 #   verify   the tag is master's version, on master, and master's CI passed
-#            on it — which includes installing from exactly what pub would
-#            upload, on the pin and on the newest stable
+#            on it
+#   checks   the nightly workflow, on this tag: the slow app tests, the Linux
+#            and Windows checks pull requests leave out, and installing from
+#            exactly what pub would upload, on the pin and on the newest stable
 #   pictures media/v<version>/, rendered from this tag
 #   publish  pub.dev, through dart-lang/setup-dart's publish workflow
 #   demo     github.com/flutterware/flutterware_example synced, and a fresh
@@ -67,16 +69,13 @@ jobs:
 
       # The tests are master's CI, and it has run on this commit — or is
       # running, if the release was created right after the merge, in which
-      # case this waits for it. Its *Install from the archive* jobs are the
-      # ones that install the package the way pub.dev will hand it out. `Suites on Windows` is left out: its app suite
-      # reports rather than blocks, and when it takes its runner down the job
-      # fails without saying anything about the release.
+      # case this waits for it. The checks it leaves to the nightly workflow
+      # run in the `checks` job below.
       - name: Master's CI passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          advisory='Suites on Windows'
           for attempt in $(seq 1 90); do
             run="$(gh run list --workflow analyze-and-test.yaml --commit "$GITHUB_SHA" --event push \
                     --json databaseId --jq '.[0].databaseId // empty')"
@@ -88,7 +87,7 @@ jobs:
                 echo "::error::master's CI on this commit was cancelled, usually because a newer commit on master took its turn. Re-run it from the Actions tab, then re-run this workflow."
                 exit 1
               fi
-              jobs="$(gh run view "$run" --json jobs --jq "[.jobs[] | select(.name != \"$advisory\")]")"
+              jobs="$(gh run view "$run" --json jobs --jq .jobs)"
               failed="$(jq -r '[.[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped") | .name] | join(", ")' <<<"$jobs")"
               if [ -n "$failed" ]; then
                 echo "::error::master's CI failed on this commit: $failed"
@@ -104,12 +103,23 @@ jobs:
           echo "::error::master's CI did not finish on $GITHUB_SHA within 90 minutes"
           exit 1
 
+  # What pull requests and master leave to the nightly run, run on this tag
+  # beside `verify`: the slow app tests, the Linux and Windows twins, and
+  # installing from the archive on the pin and on the newest stable.
+  checks:
+    name: The nightly checks
+    uses: ./.github/workflows/nightly.yaml
+    permissions:
+      contents: read
+    with:
+      release: true
+
   # The pictures the package page links to, rendered from this tag and pushed
   # to `media/v<version>/` before anything is published: pub.dev shows a
   # version's README for ever, and a picture missing when it goes up is a
   # broken image nobody can fix. Publishing freezes the folder.
   pictures:
-    needs: verify
+    needs: [verify, checks]
     uses: ./.github/workflows/media.yaml
     permissions:
       contents: write

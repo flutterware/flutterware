@@ -5,6 +5,14 @@ tags:
   # directory able to *block* a build. Whether a runner VM offers Metal is not
   # answerable from a desk — until somebody answers it, these run by hand.
   gpu:
+  # Starts a compiler and a flutter_tester of its own, so it takes tens of
+  # seconds to minutes and times out when other test files share the machine.
+  # Tag the file (`@Tags(['slow'])` above `library;`), not a test in it: CI
+  # picks these files by that line. Pull requests and master leave them out,
+  # and the nightly workflow runs them one file at a time. A plain
+  # `flutter test` runs them like any other test; `--exclude-tags slow` leaves
+  # them out.
+  slow:
   # Opens the compiled web demo in a Chrome that puppeteer downloads
   # (`integration_test/web_demo_test.dart`). Excluded from the general
   # integration lane and run by the studio demo job, which has the build
