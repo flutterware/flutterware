@@ -1893,7 +1893,10 @@ class ScenarioTester {
   /// For shortcuts and navigation, never for typing. A character reaches a
   /// field through the platform's text input rather than through a key event,
   /// so `key('a')` into a focused field leaves it empty, in a running app as
-  /// much as here; [enterText] is the verb that types.
+  /// much as here; [enterText] is the verb that types. The key event still
+  /// carries the character a keyboard would, for a widget that reads it, such
+  /// as a menu that filters on keys: `f` is "f", `shift+f` is "F", and a chord
+  /// with any other modifier carries none.
   ///
   /// A keystroke dispatches from whatever holds focus, upwards, and with
   /// nothing focused it passes above every `Shortcuts` the app declares. So a

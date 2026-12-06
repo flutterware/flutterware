@@ -146,6 +146,35 @@ void main() {
     expect(controller.text, isEmpty);
   });
 
+  /// The key event still carries the character a keyboard types, for a widget
+  /// that reads it rather than a field: a letter in lower case, in upper case
+  /// under shift, and nothing under any other modifier.
+  testWidgets('a key carries the character a keyboard types', (tester) async {
+    var typed = <String?>[];
+    await tester.pumpWidget(
+      app(
+        Focus(
+          autofocus: true,
+          onKeyEvent: (node, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.keyF) {
+              typed.add(event.character);
+            }
+            return KeyEventResult.handled;
+          },
+          child: const Text('Menu'),
+        ),
+      ),
+    );
+    var drive = Drive();
+
+    for (var chord in ['f', 'shift+f', 'shift right+f', 'control+f']) {
+      await drive.key(chord, settle: Duration.zero);
+    }
+
+    expect(typed, ['f', 'F', 'F', null]);
+  });
+
   /// The refusal that stops the verb silently doing nothing.
   ///
   /// A keystroke dispatches from the primary focus *upwards*. With nothing

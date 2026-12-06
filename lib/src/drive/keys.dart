@@ -83,7 +83,7 @@ class KeyChord {
         await _sendKey(modifier, down: true);
         pressed.add(modifier);
       }
-      handled = await _sendKey(trigger, down: true, typing: modifiers.isEmpty);
+      handled = await _sendKey(trigger, down: true, character: _character);
       pressed.add(trigger);
     } finally {
       for (var key in pressed.reversed) {
@@ -91,6 +91,28 @@ class KeyChord {
       }
     }
     return handled;
+  }
+
+  /// The character the trigger's down carries: what a keyboard types for it,
+  /// for a widget that reads the key event rather than a field.
+  ///
+  /// A key's label is upper case for a letter (`keyF` is "F"), and a keyboard
+  /// types it in lower case unless shift is held, so `f` is "f" and `shift+f`
+  /// is "F". Any other modifier types nothing: ⌘K produces no character on a
+  /// real keyboard, and a field that took one would end up with a stray "k".
+  /// Nor does shift on a digit or a symbol, whose shifted character depends on
+  /// the keyboard's layout.
+  String get _character {
+    var label = trigger.keyLabel;
+    if (label.length != 1) return '';
+    if (modifiers.isEmpty) return label.toLowerCase();
+    var shifted = modifiers.every(
+      (key) =>
+          key == LogicalKeyboardKey.shiftLeft ||
+          key == LogicalKeyboardKey.shiftRight,
+    );
+    var letter = label.toLowerCase() != label.toUpperCase();
+    return shifted && letter ? label.toUpperCase() : '';
   }
 
   /// One key transition, delivered the way the engine delivers one: the
@@ -129,12 +151,8 @@ class KeyChord {
   static Future<bool> _sendKey(
     LogicalKeyboardKey key, {
     required bool down,
-    bool typing = false,
+    String character = '',
   }) async {
-    var label = key.keyLabel;
-    // A chord types nothing: ⌘K produces no character on a real keyboard, and
-    // a field that took one would end up with a stray "k" in it.
-    var character = down && typing && label.length == 1 ? label : '';
     var manager =
         // ignore: deprecated_member_use
         ServicesBinding.instance.keyEventManager;
