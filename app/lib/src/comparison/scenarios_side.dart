@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutterware/comparison_report.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 // ignore: implementation_imports
 import 'package:flutterware/src/inspect/node.dart';
@@ -206,16 +207,29 @@ class ScenariosSide {
     required String outDir,
   }) async {
     var hash = id.indexOf('#');
-    var response = await runner.run(
-      outDir: outDir,
-      file: hash < 0 ? id : id.substring(0, hash),
-      scenario: hash < 0 ? null : id.substring(hash + 1),
-      captureRaw: true,
+    return replayOf(
+      await runner.run(
+        outDir: outDir,
+        file: hash < 0 ? id : id.substring(0, hash),
+        scenario: hash < 0 ? null : id.substring(hash + 1),
+        captureRaw: true,
+      ),
     );
-    // A scenario that blew its deadline: the report is what it reached.
-    var complete = response['abandoned'] != true;
+  }
+
+  /// What a replay is, from the harness's reply to running one scenario.
+  @visibleForTesting
+  static ScenarioReplay replayOf(Map<String, Object?> response) {
     var scenarios = (response['scenarios'] as List?) ?? const [];
     var outcome = scenarios.firstOrNull;
+    // A scenario that blew its deadline, or whose harness process died under
+    // it: the report is what it reached. Replayed again alone, like any side
+    // that is not clean, and the second replay is the one believed, so a
+    // harness that went down once costs a replay and not the package's
+    // results.
+    var complete =
+        response['abandoned'] != true &&
+        !(outcome is Map && outcome['died'] == true);
     if (outcome is! Map) return ScenarioReplay(const [], complete: complete);
     return ScenarioReplay(
       [

@@ -176,6 +176,15 @@ class TesterHost {
   /// error instead of a fresh process.
   var _guestAlive = false;
 
+  /// The running guest, kept for [guestEnding]. Cleared when the host stops
+  /// it, so a guest ended on purpose is not reported as one that died.
+  TesterGuest? _spawned;
+
+  /// How the guest ended, for a caller whose call to it failed: see
+  /// [TesterGuest.ending]. Null when there is no guest, or the host stopped
+  /// it.
+  Future<GuestEnding?> guestEnding() async => _spawned?.ending();
+
   /// The sources the running program was generated from, sorted.
   var _sources = const <String>[];
 
@@ -448,6 +457,7 @@ class TesterHost {
     );
     _vm = guest.vm;
     _events = guest.events;
+    _spawned = guest;
     _lastDill = dill;
     unawaited(
       guest.process.exitCode.then((_) {
@@ -842,6 +852,7 @@ class TesterHost {
   );
 
   Future<void> _stopGuest() async {
+    _spawned = null;
     await _events?.cancel();
     _events = null;
     await _vm?.close();
@@ -875,6 +886,7 @@ class TesterHost {
   /// Everything this host spawned, gone. Shared with the failed-start path,
   /// which has the same job and no business marking the host disposed.
   Future<void> _teardown() async {
+    _spawned = null;
     await _events?.cancel();
     _events = null;
     await _vm?.close();
@@ -929,7 +941,27 @@ class TesterGuest {
     process.kill();
     await process.exitCode;
   }
+
+  /// How this guest ended, for a caller whose call to it failed: its exit
+  /// code, null when it is still running after [wait], and the last of what
+  /// it printed.
+  ///
+  /// Waited for, because the VM service connection drops the moment the
+  /// process does: its exit may not have been reported yet, and its last lines
+  /// may still be in the pipes.
+  Future<GuestEnding> ending({
+    Duration wait = const Duration(seconds: 5),
+  }) async {
+    var code = await process.exitCode
+        .then<int?>((code) => code)
+        .timeout(wait, onTimeout: () => null);
+    await outputDone.timeout(const Duration(seconds: 2), onTimeout: () {});
+    return (exitCode: code, output: output.join('\n').trim());
+  }
 }
+
+/// See [TesterGuest.ending].
+typedef GuestEnding = ({int? exitCode, String output});
 
 /// The generated program did not compile, with the compiler's own diagnostics.
 ///

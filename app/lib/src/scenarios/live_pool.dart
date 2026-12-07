@@ -93,62 +93,76 @@ class LiveScenarioPool {
     return results;
   }
 
-  /// The reply a guest would have given for [ref] had it lived: the scenario
-  /// red, with the steps it had [captured] before it went and the end of what
-  /// the process printed on the way down.
-  ///
-  /// Measured on a real suite before this: an uncaught `SocketException`
-  /// killed a guest, the run failed with `Service connection disposed` and
-  /// nothing else, and `run.json` held no scenario, no step and no error. The
-  /// pictures of the steps before the crash were on disk with nothing
-  /// pointing at them, and what named the exception was the guest's console,
-  /// which only a re-run under plain `flutter test` showed.
+  /// The reply a guest would have given for [ref] had it lived — see
+  /// [deadGuestOutcome].
   static Future<Map<String, Object?>> _diedDuring(
     LiveScenarioRef ref,
     TesterGuest guest,
     Object error, {
     required List<Map<String, Object?>> captured,
     required int ms,
-  }) async {
-    var code = await guest.process.exitCode
-        .then<int?>((code) => code)
-        .timeout(const Duration(seconds: 5), onTimeout: () => null);
-    // The service connection drops the moment the process does; its last
-    // lines are still in the pipes.
-    await guest.outputDone.timeout(
-      const Duration(seconds: 2),
-      onTimeout: () {},
-    );
-    var output = guest.output.join('\n').trim();
-    var what = code == null
-        ? 'The harness stopped answering while this scenario ran ($error).'
-        : 'The harness process died while this scenario ran '
-              '(flutter_tester exited with $code).';
-    return {
-      'scenarios': [
-        {
-          'file': ref.file,
-          'name': ref.scenario,
-          'ok': false,
-          'device': ?captured
-              .map((event) => event['device'])
-              .whereType<String>()
-              .lastOrNull,
-          'ms': ms,
-          'steps': [
-            for (var event in captured)
-              if (event['step'] case Map<String, Object?> step) step,
-          ],
-          'errors': [
-            {
-              'error':
-                  '$what The steps shown were captured before that, and the '
-                  'scenarios after it ran in a new process. '
-                  '${output.isEmpty ? 'It printed nothing.' : 'The last of what it printed:\n\n$output'}',
-            },
-          ],
-        },
-      ],
-    };
-  }
+  }) async => {
+    'scenarios': [
+      deadGuestOutcome(
+        file: ref.file,
+        scenario: ref.scenario,
+        error: error,
+        ending: await guest.ending(),
+        captured: captured,
+        ms: ms,
+      ),
+    ],
+  };
+}
+
+/// The outcome a scenario would have reported had its guest lived: red, with
+/// the steps it had [captured] before it went and the end of what the process
+/// printed on the way down, as [ending] holds them.
+///
+/// Marked `died`, because it did not finish: a reader that replays a failure
+/// to confirm it treats this one as it treats a hang, and believes the
+/// second replay.
+///
+/// Measured on a real suite before this: an uncaught `SocketException`
+/// killed a guest, the run failed with `Service connection disposed` and
+/// nothing else, and `run.json` held no scenario, no step and no error. The
+/// pictures of the steps before the crash were on disk with nothing pointing
+/// at them, and what named the exception was the guest's console, which only
+/// a re-run under plain `flutter test` showed.
+Map<String, Object?> deadGuestOutcome({
+  required String file,
+  required String scenario,
+  required Object error,
+  required GuestEnding ending,
+  required List<Map<String, Object?>> captured,
+  required int ms,
+}) {
+  var (:exitCode, :output) = ending;
+  var what = exitCode == null
+      ? 'The harness stopped answering while this scenario ran ($error).'
+      : 'The harness process died while this scenario ran '
+            '(flutter_tester exited with $exitCode).';
+  return {
+    'file': file,
+    'name': scenario,
+    'ok': false,
+    'died': true,
+    'device': ?captured
+        .map((event) => event['device'])
+        .whereType<String>()
+        .lastOrNull,
+    'ms': ms,
+    'steps': [
+      for (var event in captured)
+        if (event['step'] case Map<String, Object?> step) step,
+    ],
+    'errors': [
+      {
+        'error':
+            '$what The steps shown were captured before that, and what runs '
+            'after it runs in a new process. '
+            '${output.isEmpty ? 'It printed nothing.' : 'The last of what it printed:\n\n$output'}',
+      },
+    ],
+  };
 }

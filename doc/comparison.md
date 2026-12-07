@@ -85,6 +85,10 @@ screens don't fail it: a branch is supposed to change things. To gate on
 changes, read `index.json`; `package:flutterware/comparison_report.dart` reads
 it, typed.
 
+A scenario that fails, or whose `flutter_tester` process dies, is replayed
+again on its own before its row is written. A process that died once on a busy
+machine costs that replay and nothing else.
+
 With pages, cache the Chrome the first run downloads (see
 [Pages](pages.md#chrome)) so each run doesn't fetch it again.
 
