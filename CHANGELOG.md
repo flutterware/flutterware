@@ -1,5 +1,14 @@
 ## Unreleased
 
+- Compare: a scenario whose `flutter_tester` process dies, for example when
+  the system ends it for lack of memory, is replayed again on its own. If it
+  dies again, its row says so, with the exit code. One such death used to
+  drop every scenario of its package with `Service connection disposed`, and
+  `fw compare` exited 1.
+- Scenarios: a run of one scenario whose process dies reports the scenario
+  failed, with the steps it took, the exit code and the last lines the process
+  printed. It used to fail with `Service connection disposed` alone.
+
 - Scenarios and drive: `key` sends the character a keyboard types. `f` is
   "f" and `shift+f` is "F". A widget that reads the key event's character,
   such as a menu that filters on keys, used to get "F" for `f`, and nothing

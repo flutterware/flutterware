@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutterware/flutter_test.dart' show ScenarioTime;
+import 'package:flutterware_app/src/comparison/scenarios_side.dart';
 import 'package:flutterware_app/src/scenarios/authoring.dart';
 import 'package:flutterware_app/src/scenarios/axes.dart';
 import 'package:flutterware_app/src/scenarios/harness_entrypoint.dart';
@@ -933,6 +934,45 @@ void main() {
         expect((last['texts']! as List).cast<String>(), contains('Checkout'));
       } finally {
         unhappy.deleteSync();
+      }
+
+      // A guest killed during a run, the way the OS ends a process it has run
+      // out of memory for: the scenario is red and says how, with what it had
+      // captured, where the run used to fail with `Service connection
+      // disposed` and nothing else.
+      var dying = File(
+        p.join(packageRoot, 'test', 'scenarios', 'dying_test.dart'),
+      );
+      dying.writeAsStringSync(_dyingSource);
+      try {
+        await runner.refresh();
+        var outcome =
+            ((await runner.run(
+                          outDir: outDir,
+                          file: 'test/scenarios/dying_test.dart',
+                          scenario: 'Killed',
+                        ))['scenarios']!
+                        as List)
+                    .single
+                as Map<String, Object?>;
+        expect(outcome['ok'], isFalse);
+        expect(outcome['died'], isTrue);
+        var error =
+            ((outcome['errors']! as List).single as Map)['error'] as String;
+        expect(error, contains('flutter_tester exited with'));
+        expect(
+          (outcome['steps']! as List).map((step) => (step as Map)['name']),
+          contains('before the kill'),
+        );
+        // What a comparison reads of it: a replay that did not finish, which
+        // it replays again alone and believes the second time.
+        var replay = ScenariosSide.replayOf({
+          'scenarios': [outcome],
+        });
+        expect(replay.complete, isFalse);
+        expect(replay.errors.single, contains('flutter_tester exited with'));
+      } finally {
+        dying.deleteSync();
       }
 
       // A guest that dies mid-session is noticed: the next run respawns one
@@ -2059,6 +2099,26 @@ void main() {
         await s.tap('Pay now');
       },
     });
+  });
+}
+''';
+
+/// A scenario whose process is killed under it, after one step.
+const _dyingSource = r'''
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutterware/flutter_test.dart';
+
+void main() {
+  scenario('Killed', (s) async {
+    await s.pumpWidget(
+      const Text('about to go', textDirection: TextDirection.ltr),
+    );
+    await s.screen('before the kill');
+    // A step is handed over when the next one is taken.
+    await s.pumpWidget(const Text('going', textDirection: TextDirection.ltr));
+    Process.killPid(pid, ProcessSignal.sigkill);
   });
 }
 ''';

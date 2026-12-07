@@ -349,7 +349,10 @@ class ScenarioRunner implements ScenarioRunSource {
     this.jobs,
   }) : _lane = lane,
        _host = host(lane, time) {
-    _host.onEvent = (event) => onStep?.call(event);
+    _host.onEvent = (event) {
+      _captured?.add(event);
+      onStep?.call(event);
+    };
   }
 
   final String packageRoot;
@@ -557,12 +560,27 @@ class ScenarioRunner implements ScenarioRunSource {
         jobs: jobs,
       );
     }
-    var response = _refuseIfAsked(
-      await _host.vm.requireExtension(
+    var captured = _captured = [];
+    var watch = Stopwatch()..start();
+    Map<String, dynamic>? reply;
+    try {
+      reply = await _host.vm.requireExtension(
         'ext.flutterware.scenarios.run',
         args: args,
-      ),
-    );
+      );
+    } catch (error, stack) {
+      return await _diedDuring(
+        error,
+        stack,
+        file: file,
+        scenario: scenario,
+        captured: captured,
+        ms: watch.elapsedMilliseconds,
+      );
+    } finally {
+      _captured = null;
+    }
+    var response = _refuseIfAsked(reply);
     if (response['error'] case String error) {
       throw StateError('the harness failed:\n$error\n${response['stack']}');
     }
@@ -577,6 +595,53 @@ class ScenarioRunner implements ScenarioRunSource {
     }
     return response.cast<String, Object?>();
   });
+
+  /// The step events of the fake-time run in flight, for [_diedDuring].
+  List<Map<String, Object?>>? _captured;
+
+  /// The reply to a run whose guest died under it: the scenario red, as a
+  /// live pool reports one (see [deadGuestOutcome]), rather than an error
+  /// that takes every other scenario of a comparison down with it. The next
+  /// run finds the guest gone and starts another.
+  ///
+  /// [error] is thrown again when the guest is still running, because then
+  /// the failure is the harness's own. So is a run of several scenarios:
+  /// which of them had finished is in the report the guest never sent, so
+  /// the error says how it died instead.
+  Future<Map<String, Object?>> _diedDuring(
+    Object error,
+    StackTrace stack, {
+    required String? file,
+    required String? scenario,
+    required List<Map<String, Object?>> captured,
+    required int ms,
+  }) async {
+    var ending = await _host.guestEnding();
+    if (ending == null || ending.exitCode == null) {
+      Error.throwWithStackTrace(error, stack);
+    }
+    if (file == null || scenario == null) {
+      var running = captured.lastOrNull;
+      throw StateError(
+        'The harness process died during the run '
+        '(flutter_tester exited with ${ending.exitCode})'
+        '${running == null ? '' : ', in "${running['scenario']}" of ${running['file']}'}. '
+        '${ending.output.isEmpty ? 'It printed nothing.' : 'The last of what it printed:\n\n${ending.output}'}',
+      );
+    }
+    return {
+      'scenarios': [
+        deadGuestOutcome(
+          file: file,
+          scenario: scenario,
+          error: error,
+          ending: ending,
+          captured: captured,
+          ms: ms,
+        ),
+      ],
+    };
+  }
 
   /// A real-time run: every selected scenario on its own guest, [jobs] at a
   /// time, from the kernel the host just built. The replies are merged into
