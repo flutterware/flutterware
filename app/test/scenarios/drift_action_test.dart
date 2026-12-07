@@ -361,6 +361,37 @@ ${names.map((n) => "  scenario('$n', (s) async {});").join('\n')}
       },
     );
 
+    test('a kept copy of a run is compared on its own files once the run it '
+        'was copied from is gone', () async {
+      // A run's report names its artifacts where they were written. A run
+      // kept by copying its folder out of the run directories, which are
+      // pruned, still names the original, and once that was pruned every
+      // step that logged anything read as changed in its events.
+      writeScenarios('shop_test.dart', ['Around the shop']);
+      var runner = _FakeRunner(digests: ['aaaa', 'bbbb'], logged: 'Paid');
+      var subject = core(runner);
+      var first = p.join('build', 'first');
+      await runInto(subject, first);
+      var kept = p.join('test', 'kept');
+      _copy(p.join(root.path, first), p.join(root.path, kept));
+      Directory(p.join(root.path, first)).deleteSync(recursive: true);
+
+      var result =
+          (await subject.invoke(
+                'run',
+                arguments: {
+                  'output': p.join('build', 'second'),
+                  'baseline': kept,
+                },
+              ))!
+              as ScenarioRunResult;
+
+      var drift = result.packages.single.drift!;
+      expect(drift.compared, 2);
+      expect(drift.changed, isEmpty);
+      expect(drift.baseline, kept);
+    });
+
     test('a baseline holding no run refuses, and says what is there', () async {
       writeScenarios('shop_test.dart', ['Around the shop']);
       Directory(p.join(root.path, 'test', 'empty')).createSync(recursive: true);
@@ -625,10 +656,20 @@ ${names.map((n) => "  scenario('$n', (s) async {});").join('\n')}
 /// wrote it under.
 String axisSlugOf(ScenarioRunPackage run) => p.basename(run.output);
 
+void _copy(String from, String to) {
+  for (var file in Directory(
+    from,
+  ).listSync(recursive: true).whereType<File>()) {
+    var target = p.join(to, p.relative(file.path, from: from));
+    File(target).parent.createSync(recursive: true);
+    file.copySync(target);
+  }
+}
+
 /// A runner whose steps carry whatever digests the test hands it — which is
 /// all a comparison looks at.
 class _FakeRunner extends ScenarioRunner {
-  _FakeRunner({this.digests = const []})
+  _FakeRunner({this.digests = const [], this.logged})
     : super(packageRoot: '/none', directory: 'none', flutterSdkRoot: '/none');
 
   @override
@@ -636,6 +677,28 @@ class _FakeRunner extends ScenarioRunner {
 
   /// One digest per step of the single scenario this runs.
   List<String> digests;
+
+  /// A line every step logs on the way to it, written beside its picture as
+  /// the harness writes events.
+  String? logged;
+
+  Map<String, Object?> _events(String outDir, int step) {
+    var logged = this.logged;
+    if (logged == null) return const {};
+    var path = p.join(outDir, 'step$step.events.json');
+    File(path)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode([
+          {'channel': 'log', 'title': logged},
+        ]),
+      );
+    return {
+      'events': path,
+      'eventCount': 1,
+      'eventChannels': {'log': 1},
+    };
+  }
 
   @override
   Future<List<ScenarioListing>> list() async => const [];
@@ -683,6 +746,7 @@ class _FakeRunner extends ScenarioRunner {
               'tree': p.join(outDir, 'step${i + 1}.tree.json'),
               'texts': <String>[],
               'digest': digest,
+              ..._events(outDir, i + 1),
             },
         ],
         'errors': <Object?>[],

@@ -112,6 +112,16 @@ class ScenarioRunResult
 
   final List<ScenarioRunPackage> packages;
 
+  /// This run with [keep] in place of its packages, and nothing else changed.
+  ScenarioRunResult carrying(List<ScenarioRunPackage> keep) =>
+      ScenarioRunResult(
+        version: version,
+        packages: keep,
+        axes: axes,
+        clock: clock,
+        notRun: notRun,
+      );
+
   /// The axis assignment the whole request ran under —
   /// `{device: iphone-se, language: fr}` — or null for the test defaults.
   /// Recorded because a screenshot is under-specified without it; the same
@@ -373,6 +383,44 @@ class ScenarioRunPackage {
         skipped: skipped,
         unsettledCount: unsettledCount,
         scenariosElided: scenariosElided + scenarios.length - keep.length,
+        time: time,
+        animations: animations,
+      );
+
+  /// This package found in [output] instead of where it was written, with
+  /// every artifact path of every step, its report and its log passed
+  /// through [path].
+  ///
+  /// Beside the fields it copies, as [ScenarioRunStep.locate] is, so a path
+  /// added later cannot be left pointing at the folder the run moved out of.
+  ScenarioRunPackage movedTo(String output, String Function(String) path) =>
+      ScenarioRunPackage(
+        path: this.path,
+        output: output,
+        axes: axes,
+        ms: ms,
+        scenarios: [
+          for (var scenario in scenarios)
+            scenario.carrying([
+              for (var step in scenario.steps)
+                step.locate(root: step.root, address: step.address, path: path),
+            ]),
+        ],
+        report: switch (report) {
+          var report? => path(report),
+          null => null,
+        },
+        log: switch (log) {
+          var log? => path(log),
+          null => null,
+        },
+        error: error,
+        drift: drift,
+        passed: passed,
+        failed: failed,
+        skipped: skipped,
+        unsettledCount: unsettledCount,
+        scenariosElided: scenariosElided,
         time: time,
         animations: animations,
       );
