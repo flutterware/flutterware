@@ -615,6 +615,57 @@ void main() {
       expect(package.output, kept);
     });
 
+    test('a run kept in another checkout reads its artifacts from the copy, '
+        'wherever it ran', () async {
+      // Its paths are relative to the worktree it ran in, which is not the
+      // one reading it: only the recorded output says where they were.
+      var ranIn = '${temp.path}/ran-here';
+      var original = Directory('$ranIn/build/runs/1')
+        ..createSync(recursive: true);
+      File('${original.path}/f/s/1-shot.events.json')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode([AppEvent.log('order placed')]));
+      var run = ScenarioRunResult(
+        packages: [
+          ScenarioRunPackage(
+            path: 'app',
+            output: original.path,
+            log: 'build/scenarios.log',
+            scenarios: [
+              ScenarioRunOutcome(
+                file: 'f',
+                name: 's',
+                ok: true,
+                steps: [
+                  ScenarioRunStep(
+                    index: 1,
+                    position: '#1',
+                    auto: true,
+                    events: 'build/runs/1/f/s/1-shot.events.json',
+                    eventCount: 1,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      File('${original.path}/$scenarioRunReportFile')
+          .writeAsStringSync(jsonEncode(run));
+      var reader = '${temp.path}/reads-here';
+      _copy(original, '$reader/kept');
+      Directory(ranIn).deleteSync(recursive: true);
+
+      var report = await ScenarioRunReport.read('$reader/kept', root: reader);
+
+      var package = report.run.packages.single;
+      var read = package.scenarios.single.steps.single;
+      expect(read.events, 'kept/f/s/1-shot.events.json');
+      expect(report.events(read).single.title, 'order placed');
+      // Not under the output, so not the run's to move.
+      expect(package.log, 'build/scenarios.log');
+    });
+
     test('a directory with no report says what to run', () {
       expect(
         () => ScenarioRunReport.read(temp.path),

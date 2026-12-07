@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:path/path.dart' as p;
 
 import 'report.dart';
@@ -14,8 +16,11 @@ import 'report.dart';
 /// inside it and absolute otherwise. A path outside the recorded output is
 /// left as it is.
 ///
-/// [root] is the worktree a run's relative paths resolve against, and a
-/// relative [directory] resolves against it too.
+/// [root] is the worktree this reader resolves relative paths against, and a
+/// relative [directory] resolves against it too. The run may have executed
+/// in another one: a baseline kept in another checkout, or a run downloaded
+/// from CI. Its relative paths then name the recorded output by its last
+/// segments, which is how they are recognised.
 ScenarioRunResult relocateScenarioRun(
   ScenarioRunResult run, {
   required String directory,
@@ -32,14 +37,42 @@ ScenarioRunResult relocateScenarioRun(
       if (package.output.isEmpty || p.equals(absolute(package.output), here))
         package
       else
-        package.movedTo(here, (path) {
-          var from = absolute(package.output);
-          var at = absolute(path);
-          if (!p.isWithin(from, at)) return path;
-          var moved = p.join(here, p.relative(at, from: from));
-          return p.isWithin(base, moved)
-              ? p.relative(moved, from: base)
-              : moved;
-        }),
+        package.movedTo(
+          here,
+          _mover(from: absolute(package.output), to: here, root: base),
+        ),
   ]);
+}
+
+/// Where a path a run recorded under [from] is under [to], and any other path
+/// as it was.
+String Function(String) _mover({
+  required String from,
+  required String to,
+  required String root,
+}) {
+  String under(String rest) {
+    var moved = p.join(to, rest);
+    return p.isWithin(root, moved) ? p.relative(moved, from: root) : moved;
+  }
+
+  var outputParts = p.split(from);
+  return (path) {
+    var at = p.normalize(p.isAbsolute(path) ? path : p.join(root, path));
+    if (p.isWithin(from, at)) return under(p.relative(at, from: from));
+    if (p.isAbsolute(path)) return path;
+    // Relative to the worktree the run executed in: its first segments are
+    // the last ones of the output, `admin/build/runs/17/…` under
+    // `/elsewhere/admin/build/runs/17`.
+    var parts = p.split(p.normalize(path));
+    for (var k = math.min(parts.length, outputParts.length) - 1; k > 0; k--) {
+      var tail = outputParts.length - k;
+      var matches = true;
+      for (var i = 0; i < k && matches; i++) {
+        matches = parts[i] == outputParts[tail + i];
+      }
+      if (matches) return under(p.joinAll(parts.skip(k)));
+    }
+    return path;
+  };
 }
