@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutterware/scenarios_report.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 /// The published `run.json` reader: what a consumer's `tool/` script compiles
@@ -610,9 +611,12 @@ void main() {
 
       var package = report.run.packages.single;
       var read = package.scenarios.single.steps.single;
-      expect(read.events, 'kept/run-1/f/s/1-shot.events.json');
+      expect(
+        read.events,
+        p.join('kept', 'run-1', 'f', 's', '1-shot.events.json'),
+      );
       expect(report.events(read).single.title, 'order placed');
-      expect(package.output, kept);
+      expect(package.output, p.normalize(kept));
     });
 
     test('a run kept in another checkout reads its artifacts from the copy, '
@@ -660,7 +664,7 @@ void main() {
 
       var package = report.run.packages.single;
       var read = package.scenarios.single.steps.single;
-      expect(read.events, 'kept/f/s/1-shot.events.json');
+      expect(read.events, p.join('kept', 'f', 's', '1-shot.events.json'));
       expect(report.events(read).single.title, 'order placed');
       // Not under the output, so not the run's to move.
       expect(package.log, 'build/scenarios.log');
