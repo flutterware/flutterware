@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Scenarios: a run kept by copying its folder, and passed back as `baseline`
+  or to `diff`, reads its artifacts from the copy, even when it ran in
+  another checkout. `ScenarioRunReport.read` does too. Once the run it was
+  copied from was pruned, every step that logged anything used to read as
+  changed in its events, though both runs' files were the same.
+
 - Compare: a scenario whose `flutter_tester` process dies, for example when
   the system ends it for lack of memory, is replayed again on its own. If it
   dies again, its row says so, with the exit code. One such death used to

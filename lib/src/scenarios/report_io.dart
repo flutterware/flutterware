@@ -8,8 +8,11 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../app_events/events.dart';
 import 'report.dart';
+import 'run_folder.dart';
 
 /// A written run, read back.
 ///
@@ -47,6 +50,10 @@ class ScenarioRunReport {
   /// the run executed in; the default only suits a script running at that
   /// worktree's root.
   ///
+  /// The artifacts are read from [directory], wherever the run first wrote
+  /// them: a run kept by copying its folder elsewhere reads its own files,
+  /// not those of the folder it was copied out of.
+  ///
   /// Throws [FormatException] when the directory holds no report, or holds one
   /// this version cannot read. Both name what was found and what was expected,
   /// since the reader is usually looking at build output from elsewhere.
@@ -66,14 +73,18 @@ class ScenarioRunReport {
     return ScenarioRunReport(
       directory: directory,
       root: root,
-      run: ScenarioRunResult.fromJson(switch (jsonDecode(
-        await file.readAsString(),
-      )) {
-        Map json => json.cast<String, Object?>(),
-        var other => throw FormatException(
-          '${file.path} is ${other.runtimeType}, not an object.',
-        ),
-      }),
+      run: relocateScenarioRun(
+        ScenarioRunResult.fromJson(switch (jsonDecode(
+          await file.readAsString(),
+        )) {
+          Map json => json.cast<String, Object?>(),
+          var other => throw FormatException(
+            '${file.path} is ${other.runtimeType}, not an object.',
+          ),
+        }),
+        directory: p.absolute(directory),
+        root: root,
+      ),
     );
   }
 

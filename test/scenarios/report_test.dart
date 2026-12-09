@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutterware/scenarios_report.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 /// The published `run.json` reader: what a consumer's `tool/` script compiles
@@ -566,6 +567,109 @@ void main() {
       expect(typed.single.error, isTrue);
     });
 
+    test('a kept copy of a run reads its artifacts from the copy', () async {
+      // A run names its artifacts by where it wrote them. Kept by copying its
+      // folder out of the run directories, which flutterware prunes, the copy
+      // still names the original, and once that is gone every path in it
+      // leads nowhere.
+      var original = Directory('${temp.path}/build/runs/1')
+        ..createSync(recursive: true);
+      File('${original.path}/f/s/1-shot.events.json')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode([AppEvent.log('order placed')]));
+      var run = ScenarioRunResult(
+        packages: [
+          ScenarioRunPackage(
+            path: 'app',
+            output: original.path,
+            scenarios: [
+              ScenarioRunOutcome(
+                file: 'f',
+                name: 's',
+                ok: true,
+                steps: [
+                  ScenarioRunStep(
+                    index: 1,
+                    position: '#1',
+                    auto: true,
+                    events: 'build/runs/1/f/s/1-shot.events.json',
+                    eventCount: 1,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      File('${original.path}/$scenarioRunReportFile')
+          .writeAsStringSync(jsonEncode(run));
+      var kept = '${temp.path}/kept/run-1';
+      _copy(original, kept);
+      original.deleteSync(recursive: true);
+
+      var report = await ScenarioRunReport.read(kept, root: temp.path);
+
+      var package = report.run.packages.single;
+      var read = package.scenarios.single.steps.single;
+      expect(
+        read.events,
+        p.join('kept', 'run-1', 'f', 's', '1-shot.events.json'),
+      );
+      expect(report.events(read).single.title, 'order placed');
+      expect(package.output, p.normalize(kept));
+    });
+
+    test('a run kept in another checkout reads its artifacts from the copy, '
+        'wherever it ran', () async {
+      // Its paths are relative to the worktree it ran in, which is not the
+      // one reading it: only the recorded output says where they were.
+      var ranIn = '${temp.path}/ran-here';
+      var original = Directory('$ranIn/build/runs/1')
+        ..createSync(recursive: true);
+      File('${original.path}/f/s/1-shot.events.json')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode([AppEvent.log('order placed')]));
+      var run = ScenarioRunResult(
+        packages: [
+          ScenarioRunPackage(
+            path: 'app',
+            output: original.path,
+            log: 'build/scenarios.log',
+            scenarios: [
+              ScenarioRunOutcome(
+                file: 'f',
+                name: 's',
+                ok: true,
+                steps: [
+                  ScenarioRunStep(
+                    index: 1,
+                    position: '#1',
+                    auto: true,
+                    events: 'build/runs/1/f/s/1-shot.events.json',
+                    eventCount: 1,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      File('${original.path}/$scenarioRunReportFile')
+          .writeAsStringSync(jsonEncode(run));
+      var reader = '${temp.path}/reads-here';
+      _copy(original, '$reader/kept');
+      Directory(ranIn).deleteSync(recursive: true);
+
+      var report = await ScenarioRunReport.read('$reader/kept', root: reader);
+
+      var package = report.run.packages.single;
+      var read = package.scenarios.single.steps.single;
+      expect(read.events, p.join('kept', 'f', 's', '1-shot.events.json'));
+      expect(report.events(read).single.title, 'order placed');
+      // Not under the output, so not the run's to move.
+      expect(package.log, 'build/scenarios.log');
+    });
+
     test('a directory with no report says what to run', () {
       expect(
         () => ScenarioRunReport.read(temp.path),
@@ -637,4 +741,14 @@ void main() {
     expect(back.body, 'SELECT 1\nFROM t');
     expect(back.error, isFalse);
   });
+}
+
+void _copy(Directory from, String to) {
+  for (var entity in from.listSync(recursive: true)) {
+    var target = '$to${entity.path.substring(from.path.length)}';
+    if (entity is File) {
+      File(target).parent.createSync(recursive: true);
+      entity.copySync(target);
+    }
+  }
 }

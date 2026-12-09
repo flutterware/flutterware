@@ -17,6 +17,8 @@ import 'package:flutterware/src/scenarios/network_mode.dart';
 // ignore: implementation_imports
 import 'package:flutterware/src/scenarios/report_events_io.dart';
 // ignore: implementation_imports
+import 'package:flutterware/src/scenarios/run_folder.dart';
+// ignore: implementation_imports
 import 'package:flutterware/src/scenarios/selector.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -2969,12 +2971,19 @@ class ScenariosCore extends PluginCore {
     return null;
   }
 
+  /// The run whose `run.json` is in [runDir], its artifacts read from there:
+  /// a run kept by copying its folder is compared on its own files, not on
+  /// those of a run flutterware may since have pruned.
   ScenarioRunResult? _reportIn(String runDir) {
     var file = File(p.join(runDir, scenarioRunReportFile));
     if (!file.existsSync()) return null;
     try {
-      return ScenarioRunResult.fromJson(
-        (jsonDecode(file.readAsStringSync()) as Map).cast<String, Object?>(),
+      return relocateScenarioRun(
+        ScenarioRunResult.fromJson(
+          (jsonDecode(file.readAsStringSync()) as Map).cast<String, Object?>(),
+        ),
+        directory: runDir,
+        root: host.worktree.path,
       );
     } on FormatException {
       return null;
