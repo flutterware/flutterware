@@ -425,11 +425,20 @@ class ScenariosRunner {
     // separate build directory and a separate `flutter_tester` each, sharing
     // nothing but the machine. Asking one and then the other spent the base
     // side's build waiting on this side's.
+    // A side whose scan is whole and empty declares no scenario, and its
+    // harness would refuse to build: a package new on this branch, or one it
+    // removed. Two such sides are the case above, where the refusal stays.
+    var bothEmpty =
+        scannedHead?.isEmpty == true && scannedBase?.isEmpty == true;
+    Future<List<String>> listing({required bool base}) {
+      var scanned = base ? scannedBase : scannedHead;
+      return scanned != null && scanned.isEmpty && !bothEmpty
+          ? Future.value(const <String>[])
+          : source.list(base: base);
+    }
+
     onProgress?.call('listing the scenarios on both sides');
-    var listed = await Future.wait([
-      source.list(base: false),
-      source.list(base: true),
-    ]);
+    var listed = await Future.wait([listing(base: false), listing(base: true)]);
     cancel?.check();
     return _decide(
       headIds: listed[0],
