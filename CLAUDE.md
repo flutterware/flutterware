@@ -115,6 +115,24 @@ Each command moves one number, never both. `--check` catches only the half that 
 
 **The pin moves itself.** Every Monday `.github/workflows/upgrade.yaml` runs `bump_flutter.dart beta` and `tool/upgrade.dart`, which moves every dependency to its latest release, and keeps one PR open on the `upgrade` branch with the result (CONTRIBUTING.md, "Upgrades"). It never moves a floor. `tool/check_constraints.dart`, in CI, holds the other side: every floor, and a release of every dependency, must still resolve on `oldestFlutter` — the oldest Flutter a project on flutterware builds with, which is not the pin and moves only by hand — and every constraint must admit its dependency's latest release unless `heldBack` gives the reason. `hooks_runner` is the exception in kind: it follows `flutter_tools`' pin (`pinnedBySdk`), which the upgrade copies from the new SDK.
 
+## What consumers inherit
+
+Apps follow this repository's default branch by git, with no `ref:`, and the
+commit sits in their lockfile. So what is written here reaches them with their
+next upgrade, and three things must never need a change on their side:
+
+- **No `dependency_overrides` a consumer would have to copy.** Overrides do not
+  propagate: one that a package here needs to resolve or to compile leaves
+  every app broken until it copies it. An override for this repository's own
+  tooling may sit at the root, with a comment that says when it goes.
+- **No `implements` of a third-party interface.** A minor release that adds a
+  member to that interface breaks the class, and every app with it. Wrap the
+  object and delegate to it, or extend what the package offers for it.
+- **One URL.** Apps depend on this repository as
+  `https://github.com/flutterware/flutterware.git`. Every other spelling
+  (another owner, no `.git`, ssh) is a second source of the same package to
+  pub, and two apps that disagree cannot share a lockfile's view of it.
+
 ## How the CLI/GUI launch flow works
 
 `dart run flutterware` from a user's Flutter project executes `bin/flutterware.dart` — the launcher. It resolves its own package via `Isolate.resolvePackageUri`, works out everything that has to exist before `fw` can run, and narrates the lot as a `LaunchPlan` (`lib/src/launch_plan.dart`):
