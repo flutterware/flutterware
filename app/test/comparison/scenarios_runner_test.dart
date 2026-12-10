@@ -541,6 +541,20 @@ void main() {
 
       expect(source.listed, 2);
     });
+
+    test('a side that declares no scenario starts no harness', () async {
+      source.scannedHead = ['test/new.dart#Fresh'];
+      source.scannedBase = const [];
+      source.onHead = ['test/new.dart#Fresh'];
+
+      var plan = await runnerFor(
+        base: checkout('base', {}),
+        head: checkout('head', {'test/new.dart': '1'}),
+      ).plan();
+
+      expect(plan.newOnHead.keys, ['test/new.dart#Fresh']);
+      expect(source.listedSides, [false], reason: 'the base has no harness');
+    });
   });
 
   group('a new scenario', () {
@@ -1217,9 +1231,13 @@ class _FakeSource implements ScenarioSource {
   var inFlight = 0;
   final started = <(String, int)>[];
 
+  /// The sides listed, in order: true for the base.
+  final listedSides = <bool>[];
+
   @override
   Future<List<String>> list({required bool base}) async {
     listed++;
+    listedSides.add(base);
     return (base ? onBase : onHead) ?? declared;
   }
 
