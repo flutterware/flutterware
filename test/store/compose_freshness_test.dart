@@ -23,7 +23,7 @@ class _BareFrame extends StoreFrame {
   const _BareFrame(super.shot);
 
   @override
-  Widget build(BuildContext context) => Image(image: shot.image);
+  Widget build(BuildContext context) => Image(image: shot.image!);
 }
 
 /// Every shot of the set, side by side — a frame that reaches for its
@@ -33,7 +33,9 @@ class _PanoramaFrame extends StoreFrame {
 
   @override
   Widget build(BuildContext context) => Row(
-    children: [for (var it in shot.set) Flexible(child: Image(image: it))],
+    children: [
+      for (var it in shot.set.nonNulls) Flexible(child: Image(image: it)),
+    ],
   );
 }
 

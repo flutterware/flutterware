@@ -21,7 +21,8 @@ import 'step_links.dart';
 /// A notification is drawn as the recipient's phone would show it — a banner
 /// over the screen it landed on. A document is a paper sheet carrying its
 /// content where the format allows (text renders, images show) and its
-/// identity where it does not.
+/// identity where it does not. A slide is a blank screen with its name on it:
+/// what it shows is drawn by a store frame, not by the app.
 class ScenarioBeatShot extends StatelessWidget {
   const ScenarioBeatShot({
     super.key,
@@ -78,6 +79,9 @@ class ScenarioBeatShot extends StatelessWidget {
         ),
       );
     }
+    if (step.kind == ScenarioStepKind.slide) {
+      return _SlideCard(step: step, size: canvas);
+    }
     return SizedBox(
       width: canvas.width,
       height: canvas.height,
@@ -96,8 +100,58 @@ class ScenarioBeatShot extends StatelessWidget {
 String scenarioBeatFallbackName(ScenarioRunStep step) => switch (step.kind) {
   ScenarioStepKind.notification => 'notification',
   ScenarioStepKind.setup => 'setup',
+  ScenarioStepKind.slide => 'slide',
   _ => 'document',
 };
+
+/// A slide, in the place a screen would be: the device's own size, so it sits
+/// in the strip like the screens on either side of it, with nothing on it but
+/// its name. The app draws none of a slide.
+class _SlideCard extends StatelessWidget {
+  const _SlideCard({required this.step, required this.size});
+
+  final ScenarioRunStep step;
+  final Size size;
+
+  @override
+  Widget build(BuildContext context) {
+    var colors = context.colors;
+    return Container(
+      width: size.width,
+      height: size.height,
+      decoration: BoxDecoration(
+        color: colors.panel,
+        border: Border.all(color: colors.line),
+        borderRadius: BorderRadius.circular(context.radii.radiusLarge),
+      ),
+      padding: const EdgeInsets.all(FwSpacing.xl),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.slideshow_outlined,
+            size: FwIconSize.xl,
+            color: colors.mut3,
+          ),
+          const Gap(FwSpacing.md),
+          Text(
+            step.name ?? 'slide',
+            style: context.type.heading,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const Gap(FwSpacing.xs),
+          Text(
+            'Slide. Your store frame draws it.',
+            style: context.type.caption.copyWith(color: colors.mut2),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// A setup beat's facts: how long the preparatory work took and how much of
 /// it went over the wire — `154 ms · 4 exchanges`. Empty when neither is

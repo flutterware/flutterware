@@ -24,6 +24,22 @@ import 'status_chrome.dart';
 /// No headline. What words to draw is the frame's business, and being a widget
 /// in a localized tree it can reach them however the project keeps them —
 /// generated l10n, a catalog, a map, a file a copywriter edits.
+///
+/// **A shot may be a slide**: a step the scenario declared with `s.slide(…)`,
+/// which has nothing of the app in it — an opening slide, a page of photos, a
+/// closing one. Its [image] is null, and what it shows is the frame's to draw,
+/// picked by [slug] like a headline is:
+///
+/// ```dart
+/// @override
+/// Widget build(BuildContext context) => switch (shot.image) {
+///   null => switch (shot.slug) {
+///     'opening' => OpeningSlide(shot),
+///     _ => ClosingSlide(shot),
+///   },
+///   var screen => PhoneOnGround(shot, screen),
+/// };
+/// ```
 class StoreShot {
   const StoreShot({
     required this.image,
@@ -39,11 +55,16 @@ class StoreShot {
     this.navBrightness = Brightness.dark,
   });
 
-  /// The app's own pixels, as captured.
-  final ImageProvider image;
+  /// The app's own pixels, as captured — or null for a slide, which has none.
+  ///
+  /// Null rather than a blank picture beside a flag: a frame that never
+  /// thought about slides then fails to compile instead of placing an empty
+  /// phone in a listing.
+  final ImageProvider? image;
 
   /// **Every** shot of this set, in the order the store will show them —
-  /// including this one, at `set[index - 1]`.
+  /// including this one, at `set[index - 1]`. A slide's entry is null, as its
+  /// [image] is.
   ///
   /// Here because a composition is not always about one screenshot. A device
   /// body tilted across a listing has to *start* in one canvas and continue in
@@ -60,10 +81,11 @@ class StoreShot {
   /// widget from this list arrives painted. A provider handed to something
   /// that is not an `Image` — a `DecorationImage`, a custom painter — is not
   /// found and will capture as a hole.
-  final List<ImageProvider> set;
+  final List<ImageProvider?> set;
 
   /// What [image] is, in the device's logical pixels — the size the app laid
-  /// itself out at, not the size of the file.
+  /// itself out at, not the size of the file. A slide has the size its set's
+  /// screens have, so a frame can draw one at their scale.
   final Size imageSize;
 
   /// The shot's name, slugged — `order-placed`. An identifier: it is the file
@@ -161,8 +183,13 @@ abstract class StoreFrame extends StatelessWidget {
 ///
 /// Apple's sets keep their exact pixels either way: an uncomposed canvas *is*
 /// its device's, so [PlainStoreFrame] draws the capture 1:1 and adds the bar.
+///
+/// A slide has no capture to draw 1:1, so it gets [DefaultStoreFrame]'s ground
+/// on every canvas. With nothing to say on it, that is all it is: the export
+/// refuses a slide in a set whose app declares no frame, so this case is met
+/// only by a project's own frame passing a slide on, or by a preview.
 StoreFrame defaultStoreFrame(StoreShot shot) =>
-    shot.canvas == StoreCanvas.of(shot.device)
+    shot.image != null && shot.canvas == StoreCanvas.of(shot.device)
     ? PlainStoreFrame(shot)
     : DefaultStoreFrame(shot);
 
@@ -178,6 +205,15 @@ class PlainStoreFrame extends StoreFrame {
 
   @override
   Widget build(BuildContext context) {
+    var image = shot.image;
+    if (image == null) {
+      // Thrown at build, which the export reports against this one image:
+      // a pane of glass over nothing would ship as a blank white canvas.
+      throw FlutterError(
+        'PlainStoreFrame draws the app\'s screen, and "${shot.slug}" is a '
+        'slide, which has none. Draw slides in your own frame.',
+      );
+    }
     var canvas = shot.canvas;
     // One where this frame applies at all. Computed rather than assumed
     // because nothing stops a project naming it in `frame:`, and a chrome
@@ -189,7 +225,7 @@ class PlainStoreFrame extends StoreFrame {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image(image: shot.image, fit: BoxFit.fill),
+          Image(image: image, fit: BoxFit.fill),
           StatusChrome(
             device: shot.device,
             scale: scale,
@@ -218,6 +254,11 @@ class PlainStoreFrame extends StoreFrame {
 /// builder is three lines and produces the composition everybody recognises;
 /// passing nothing produces a clean, legal, unlabelled one. It is never
 /// invented here, because a headline is a marketing decision.
+///
+/// A slide — a shot with no [StoreShot.image] — is the ground with the
+/// headline in the middle of it and no device, which is the plainest slide
+/// there is: a frame of a project's own can pass a slide here with words for
+/// it and keep its listing in one style.
 class DefaultStoreFrame extends StoreFrame {
   const DefaultStoreFrame(
     super.shot, {
@@ -255,9 +296,32 @@ class DefaultStoreFrame extends StoreFrame {
     (DeviceKind.desktop, _) => 8,
   };
 
+  /// The headline, set the one way this frame sets it.
+  Widget _headline(String words) => Text(
+    words,
+    textAlign: TextAlign.center,
+    style: TextStyle(
+      color: ink,
+      fontSize: shot.canvas.logicalWidth * 0.072,
+      height: 1.2,
+      fontWeight: FontWeight.w600,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     var canvas = shot.canvas;
+    var image = shot.image;
+    if (image == null) {
+      return Container(
+        width: canvas.logicalWidth,
+        height: canvas.logicalHeight,
+        color: ground,
+        padding: EdgeInsets.symmetric(horizontal: canvas.logicalWidth * 0.09),
+        alignment: Alignment.center,
+        child: headline == null ? null : _headline(headline!),
+      );
+    }
     return Container(
       width: canvas.logicalWidth,
       height: canvas.logicalHeight,
@@ -279,18 +343,7 @@ class DefaultStoreFrame extends StoreFrame {
                     padding: EdgeInsets.symmetric(
                       horizontal: canvas.logicalWidth * 0.09,
                     ),
-                    child: Center(
-                      child: Text(
-                        headline!,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: canvas.logicalWidth * 0.072,
-                          height: 1.2,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+                    child: Center(child: _headline(headline!)),
                   ),
           ),
           // Bleeding off the bottom edge, which is the standard composition
@@ -341,6 +394,7 @@ class DefaultStoreFrame extends StoreFrame {
                   maxHeight: double.infinity,
                   child: _Body(
                     shot: shot,
+                    image: image,
                     radius: _radius,
                     edge: ink.withValues(alpha: 0.16),
                   ),
@@ -361,9 +415,17 @@ class DefaultStoreFrame extends StoreFrame {
 /// screenshot fit a 2:1 canvas by squashing it, which is the one failure a
 /// store screenshot cannot survive.
 class _Body extends StatelessWidget {
-  const _Body({required this.shot, required this.radius, required this.edge});
+  const _Body({
+    required this.shot,
+    required this.image,
+    required this.radius,
+    required this.edge,
+  });
 
   final StoreShot shot;
+
+  /// The shot's [StoreShot.image], which a body is never drawn without.
+  final ImageProvider image;
   final double radius;
   final Color edge;
 
@@ -392,7 +454,7 @@ class _Body extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image(image: shot.image, fit: BoxFit.fill),
+                  Image(image: image, fit: BoxFit.fill),
                   StatusChrome(
                     device: shot.device,
                     scale: scale,

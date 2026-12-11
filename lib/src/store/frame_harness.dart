@@ -85,8 +85,11 @@ Future<void> _serve(StoreFrame Function(StoreShot shot) build) async {
 /// carrying nine fields, and a service-extension call takes a map of strings.
 class _Job {
   _Job(Map<String, Object?> json)
-    : image = json['image']! as String,
-      set = [for (var it in json['set'] as List? ?? const []) '$it'],
+    : image = json['image'] as String?,
+      set = [
+        for (var it in json['set'] as List? ?? const [])
+          it == null ? null : '$it',
+      ],
       out = json['out']! as String,
       slug = json['slug']! as String,
       index = json['index']! as int,
@@ -104,10 +107,12 @@ class _Job {
   static Brightness _brightness(Object? name) =>
       name == 'light' ? Brightness.light : Brightness.dark;
 
-  final String image;
+  /// The capture to compose, or null for a slide, which has none.
+  final String? image;
 
-  /// Every image of the set, in order — see [StoreShot.set].
-  final List<String> set;
+  /// Every image of the set, in order — see [StoreShot.set]. Null where the
+  /// set has a slide.
+  final List<String?> set;
 
   final String out;
   final String slug;
@@ -175,8 +180,13 @@ Future<Map<String, Object?>> composeStoreFrames(
         );
         try {
           var shot = StoreShot(
-            image: _ShotImage(job.image),
-            set: [for (var path in job.set) _ShotImage(path)],
+            image: switch (job.image) {
+              var path? => _ShotImage(path),
+              null => null,
+            },
+            set: [
+              for (var path in job.set) path == null ? null : _ShotImage(path),
+            ],
             imageSize: Size(device.width, device.height),
             slug: job.slug,
             index: job.index,
@@ -234,6 +244,15 @@ Future<Map<String, Object?>> composeStoreFrames(
             return;
           }
           await tester.pump();
+          // A frame that threw while it built or laid out is on screen as
+          // Flutter's error widget, and the exception is only reported once
+          // the job ends. Captured, that error screen was written and counted
+          // as a screenshot. Taken here, it is reported and not written,
+          // which is also how a frame refuses a shot it cannot draw.
+          if (tester.takeException() case var thrown?) {
+            failures[job.slug] = '$thrown';
+            return;
+          }
           await _capture(tester, job.out);
           written.add(job.out);
         } finally {

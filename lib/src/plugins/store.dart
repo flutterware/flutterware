@@ -450,6 +450,10 @@ class StoreShotsApp extends PluginPackage {
   /// Declared, the frame applies to **every** set: a project that has chosen a
   /// composition has chosen it for its listing, not for the one set geometry
   /// forced.
+  ///
+  /// A listing with slides needs one. A slide (`s.slide(…)` in a scenario) has
+  /// nothing of the app in it, so the frame draws all of it, and an app with
+  /// slides and no frame is refused rather than exported with blank canvases.
   final String? frame;
 
   /// The scenario file — or directory — the shots come from, relative to the
@@ -461,7 +465,8 @@ class StoreShotsApp extends PluginPackage {
   /// the order shots are captured in is the order they are numbered in.
   final String? file;
 
-  /// Keep only shots carrying this tag — `Shot('Home', tags: ['store'])`.
+  /// Keep only shots carrying this tag — `Shot('Home', tags: ['store'])` —
+  /// and slides, `s.slide('Opening', tags: ['store'])`.
   ///
   /// The escape hatch for a screen that is only reachable through a long
   /// product scenario, so it can be pulled into the listing without being

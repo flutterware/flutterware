@@ -41,11 +41,26 @@ Widget bareFrame() =>
 Widget playBareFrame() =>
     _framed(PlayClass.phone.device, PlayClass.phone.canvas, null);
 
-Widget _framed(Device device, StoreCanvas canvas, String? headline) {
+/// A slide: a shot with no app screen, which the default frame draws as its
+/// ground with the headline in the middle.
+@Preview(name: 'Store frame · slide')
+Widget slideFrame() => _framed(
+  AppStoreClass.iphone69.device,
+  AppStoreClass.iphone69.canvas,
+  'Coffee, the way you take it',
+  slide: true,
+);
+
+Widget _framed(
+  Device device,
+  StoreCanvas canvas,
+  String? headline, {
+  bool slide = false,
+}) {
   var shot = StoreShot(
-    image: _StandInApp(device: device),
+    image: slide ? null : _StandInApp(device: device),
     imageSize: Size(device.width, device.height),
-    slug: 'menu',
+    slug: slide ? 'opening' : 'menu',
     index: 1,
     total: 4,
     locale: const Locale('en'),

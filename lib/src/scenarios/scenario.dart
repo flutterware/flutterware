@@ -2508,6 +2508,32 @@ class ScenarioTester {
     ),
   );
 
+  /// A picture with nothing of the app in it, in its place in the flow: a
+  /// store listing's opening slide, a page of photos, its closing one.
+  ///
+  /// ```dart
+  /// await s.slide('Opening', tags: ['store']);
+  /// await s.pumpWidget(const ShopApp(), shot: Shot('Menu', tags: ['store']));
+  /// // …
+  /// await s.slide('Closing', tags: ['store']);
+  /// ```
+  ///
+  /// Named and tagged like a [Shot], so it is numbered with the shots around
+  /// it and a store export keeps it by the same tag. It renders nothing and
+  /// captures nothing: what the slide shows is the business of whoever draws
+  /// the step, which for a store listing is the project's frame, handed a
+  /// `StoreShot` whose `image` is null.
+  ///
+  /// The alternative was photographing whatever screen happened to be up and
+  /// having the frame paint over it, which works until the frame forgets to,
+  /// and then ships a stray screen as marketing.
+  Future<void> slide(String name, {List<String> tags = const []}) => _beat(
+    kind: ScenarioCaptureKind.slide,
+    verb: 'slide',
+    name: name,
+    tags: tags,
+  );
+
   /// Emits a step that has no frame — see [document] and [notification].
   ///
   /// Everything a captured step does about position, parent, branch and
@@ -3448,6 +3474,10 @@ class ScenarioTester {
       case ScenarioCaptureKind.setup:
         // Nothing to look at; written anyway, for the reason above.
         File('$base.setup.json').writeAsStringSync('{"ms": ${pending.ms}}');
+      case ScenarioCaptureKind.slide:
+        // Nothing of the app to look at either: what a slide shows is drawn
+        // by whoever reads the step. Written for the reason above.
+        File('$base.slide.json').writeAsStringSync('{}');
     }
   }
 

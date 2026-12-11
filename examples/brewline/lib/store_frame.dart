@@ -83,16 +83,20 @@ class CoffeeStoreFrame extends StoreFrame {
               child: _Headline(shot: shot),
             ),
             ..._behind(shot, w: w, h: h),
-            Positioned(
-              left: (w - phone) / 2,
-              top: h * 0.29,
-              width: phone,
-              child: Transform.rotate(
-                angle: lean,
-                child: _Phone(shot: shot),
+            // A slide (`s.slide(…)` in the scenario) has no screen, so it is
+            // the scene and its headline, with no phone in front of them.
+            if (shot.image case var pixels?) ...[
+              Positioned(
+                left: (w - phone) / 2,
+                top: h * 0.29,
+                width: phone,
+                child: Transform.rotate(
+                  angle: lean,
+                  child: _Phone(shot: shot, pixels: pixels),
+                ),
               ),
-            ),
-            ..._lifted(shot, w: w, h: h, lean: lean),
+              ..._lifted(shot, w: w, h: h, lean: lean),
+            ],
           ],
         ),
       ),
@@ -306,9 +310,12 @@ class _Headline extends StatelessWidget {
 /// One phone: a body, the app's screen inside it, and the status bar a
 /// capture does not have.
 class _Phone extends StatelessWidget {
-  const _Phone({required this.shot});
+  const _Phone({required this.shot, required this.pixels});
 
   final StoreShot shot;
+
+  /// The shot's own pixels: a phone is only drawn for a shot that has them.
+  final ImageProvider pixels;
 
   @override
   Widget build(BuildContext context) {
@@ -348,7 +355,7 @@ class _Phone extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image(image: shot.image, fit: BoxFit.fill),
+                Image(image: pixels, fit: BoxFit.fill),
                 StatusChrome(
                   device: shot.device,
                   scale: scale,

@@ -809,6 +809,12 @@ enum ScenarioStepKind {
   /// database seeded — captured for its duration and its exchanges, never its
   /// pixels. `s.setup(...)`.
   setup,
+
+  /// A picture that has nothing of the app in it: a store listing's opening
+  /// slide, a page of photos, its closing one. A name and tags in the flow,
+  /// and no pixels — whoever draws the step draws it, which for a store
+  /// listing is the project's frame. `s.slide(...)`.
+  slide,
 }
 
 /// One captured step: what it is a picture of, its sibling legs on disk, and
@@ -830,6 +836,7 @@ class ScenarioRunStep {
           'document' => ScenarioStepKind.document,
           'notification' => ScenarioStepKind.notification,
           'setup' => ScenarioStepKind.setup,
+          'slide' => ScenarioStepKind.slide,
           _ => ScenarioStepKind.screen,
         },
         image: json['image'] as String?,

@@ -22,7 +22,15 @@ class _BareFrame extends StoreFrame {
   const _BareFrame(super.shot);
 
   @override
-  Widget build(BuildContext context) => Image(image: shot.image);
+  Widget build(BuildContext context) => Image(image: shot.image!);
+}
+
+/// A frame with a bug in it.
+class _ThrowingFrame extends StoreFrame {
+  const _ThrowingFrame(super.shot);
+
+  @override
+  Widget build(BuildContext context) => throw StateError('no headline');
 }
 
 /// An 8×8 PNG — a capture that decodes, to sit beside one that does not.
@@ -122,6 +130,25 @@ void main() {
       '${dir.path}/out/03-fine.png',
     ]);
     expect((result['failures']! as Map).keys, ['02-broken']);
+  });
+
+  // Flutter draws a widget that threw as its error screen, and reports the
+  // exception only when the job ends, after the capture. So the error screen
+  // was written and counted as a screenshot.
+  test('a frame that throws is reported, not written', () async {
+    writeGood('01-fine.png');
+
+    var result = await composeStoreFrames(
+      _ThrowingFrame.new,
+      manifest: manifestFor(['01-fine.png']),
+    );
+
+    expect(result['written'], isEmpty);
+    expect(File('${dir.path}/out/01-fine.png').existsSync(), isFalse);
+    expect(
+      result['failures'],
+      containsPair('01-fine', contains('no headline')),
+    );
   });
 
   test('a set that decodes reports no failures at all', () async {

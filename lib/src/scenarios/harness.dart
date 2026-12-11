@@ -1693,6 +1693,9 @@ Future<Map<String, Object?>> _runOne(
       case ScenarioCaptureKind.setup:
         record(beat(ScenarioStepKind.setup, ms: capture.ms));
         return;
+      case ScenarioCaptureKind.slide:
+        record(beat(ScenarioStepKind.slide));
+        return;
       case ScenarioCaptureKind.screen:
         break;
     }

@@ -424,6 +424,15 @@ Tags pick which shots get exported. With `fw run scenarios shots --tag=store`
 await s.act('The backend is seeded', shot: false, () => backend.seed());
 ```
 
+`s.slide(name)` adds a step with nothing of the app in it, such as the opening
+slide of a store listing. It takes no picture: the flow shows a blank screen
+with its name, and a store export has your frame draw it, numbered with the
+shots around it. See [Slides with no app screen](store_screenshots.md#slides-with-no-app-screen).
+
+```dart
+await s.slide('Opening', tags: ['store']);
+```
+
 ## Splitting a flow
 
 One scenario can cover every path through a screen:

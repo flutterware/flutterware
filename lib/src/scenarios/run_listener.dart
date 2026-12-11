@@ -8,7 +8,7 @@ import 'notification.dart';
 
 /// What a step is a picture *of* — the tester's half of
 /// `ScenarioStepKind`, so the capture and the report cannot drift apart.
-enum ScenarioCaptureKind { screen, document, notification, setup }
+enum ScenarioCaptureKind { screen, document, notification, setup, slide }
 
 /// One captured step, handed from [ScenarioTester]'s capture to whoever is
 /// listening — the harness, when a scenario runs under the flutterware
