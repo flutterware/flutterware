@@ -118,7 +118,10 @@ void main() {
     expect(result['written'], ['${dir.path}/out/02-menu.png']);
     expect(
       result['failures'],
-      containsPair('opening', contains('"opening" is a slide')),
+      containsPair(
+        '${dir.path}/out/01-opening.png',
+        contains('"opening" is a slide'),
+      ),
     );
   });
 }

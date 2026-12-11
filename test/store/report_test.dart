@@ -119,6 +119,43 @@ void main() {
       expect(read.slides, ['01-opening.png', '03-closing.png']);
     });
 
+    test('round-trips why an image was not written', () {
+      var written = StoreShotsSet(
+        app: 'shop',
+        store: 'play',
+        deviceClass: 'phone',
+        appLocale: 'fr',
+        storeLocale: 'fr-FR',
+        output: '/out',
+        directory: 'play/phone',
+        images: const ['01-welcome.png'],
+        framesFailed: 1,
+        frameFailures: const {'02-menu.png': 'Bad state: no headline for fr'},
+        exportedAt: DateTime(2026, 12, 11),
+      );
+      StoreShotsReport(sets: [written]).writeTo(file());
+      var read = StoreShotsReport.readFile(file())!['shop/play/phone/fr']!;
+      expect(read.framesFailed, 1);
+      expect(read.frameFailures, {
+        '02-menu.png': 'Bad state: no headline for fr',
+      });
+    });
+
+    // A file from before the reasons were kept has the count alone, and it is
+    // the same version: a script or a studio reads both.
+    test('a count with no reasons reads as a count', () {
+      file().writeAsStringSync('''
+{"version": $storeShotsReportVersion, "sets": [
+  {"app": "shop", "store": "play", "class": "phone", "appLocale": "en",
+   "storeLocale": "en-US", "output": "/out", "directory": "play/phone",
+   "images": ["01-welcome.png"], "framesFailed": 2,
+   "exportedAt": "2026-12-11T12:00:00.000"}
+]}''');
+      var read = StoreShotsReport.readFile(file())!.sets.single;
+      expect(read.framesFailed, 2);
+      expect(read.frameFailures, isEmpty);
+    });
+
     // Three ways of having nothing, and a panel treats them alike: it draws
     // its placeholders and offers Export. None is worth an error, because the
     // remedy for all three is the same one click.

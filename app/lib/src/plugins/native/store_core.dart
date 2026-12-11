@@ -33,8 +33,20 @@ const _pluginDescription =
 /// Holds to the two rules every core holds to: the constructor allocates
 /// nothing, and [report] only formats what a previous call caused to load.
 class StoreCore extends PluginCore {
-  StoreCore(super.host, {StoreSource? source})
-    : source = source ?? const LiveStoreSource();
+  /// [runner] and [composer] make the two passes' runners for an app, and
+  /// default to the real ones, which each compile and spawn a
+  /// `flutter_tester`.
+  StoreCore(
+    super.host, {
+    StoreSource? source,
+    ScenarioRunSource Function(StoreShotsApp app)? runner,
+    StoreFrameRunner Function(StoreShotsApp app)? composer,
+  }) : source = source ?? const LiveStoreSource(),
+       _runnerFactory = runner,
+       _composerFactory = composer;
+
+  final ScenarioRunSource Function(StoreShotsApp app)? _runnerFactory;
+  final StoreFrameRunner Function(StoreShotsApp app)? _composerFactory;
 
   /// Where the pubspec, the export root and the manifest are read from — the
   /// package's directory unless a recording is standing in for one.
@@ -77,7 +89,7 @@ class StoreCore extends PluginCore {
   /// `TesterHost`s sharing one tear each other's dill, which is the bug the
   /// comparison lane already paid for. A store export is deliberate and
   /// occasional, so a compile of its own is the right side of that trade.
-  final _runners = <String, ScenarioRunner>{};
+  final _runners = <String, ScenarioRunSource>{};
 
   static const _buildDirectory = 'build/flutterware/store_harness';
 
@@ -87,16 +99,18 @@ class StoreCore extends PluginCore {
   /// so sharing a directory between them is the tear the comparison lane
   /// already paid for once. They are cached and long-lived, so it would not
   /// even take two exports at once.
-  ScenarioRunner _runnerFor(StoreShotsApp app) => _runners.putIfAbsent(
+  ScenarioRunSource _runnerFor(StoreShotsApp app) => _runners.putIfAbsent(
     nameOf(app),
-    () => ScenarioRunner(
-      packageRoot: _rootOf(app),
-      directory: p.dirname(app.file ?? 'test'),
-      flutterSdkRoot: host.workspace.flutterSdk.root,
-      buildDirectory: p.join(_buildDirectory, nameOf(app)),
-      projectClock: host.projectClock,
-      projectNetwork: host.projectNetwork,
-    ),
+    () => (_runnerFactory ?? _liveRunner)(app),
+  );
+
+  ScenarioRunSource _liveRunner(StoreShotsApp app) => ScenarioRunner(
+    packageRoot: _rootOf(app),
+    directory: p.dirname(app.file ?? 'test'),
+    flutterSdkRoot: host.workspace.flutterSdk.root,
+    buildDirectory: p.join(_buildDirectory, nameOf(app)),
+    projectClock: host.projectClock,
+    projectNetwork: host.projectNetwork,
   );
 
   String _rootOf(StoreShotsApp app) =>
@@ -492,6 +506,7 @@ class StoreCore extends PluginCore {
                       ),
                       failed: set.failed,
                       framesFailed: set.framesFailed,
+                      frameFailures: set.frameFailures,
                       exportedAt: DateTime.now(),
                     ),
                   ]);
@@ -509,7 +524,11 @@ class StoreCore extends PluginCore {
         }
         // A narrowing argument that matches nothing is a typo, and writing
         // empty sets for it would report a green export of no screenshots.
-        if (onlyShot != null && sets.every((set) => set.images.isEmpty)) {
+        // A shot whose frame failed matched: its set says why it is empty.
+        if (onlyShot != null &&
+            sets.every(
+              (set) => set.images.isEmpty && set.frameFailures.isEmpty,
+            )) {
           throw ArgumentError.value(
             onlyShot,
             'shot',
@@ -839,7 +858,8 @@ class StoreCore extends PluginCore {
       }
       written.add(p.basename(out));
     }
-    var uncomposed = <String>{};
+    // File name to why, for every image asked for and not written.
+    var uncomposed = <String, String>{};
     if (jobs.isNotEmpty) {
       if (compose) unframedInto.createSync(recursive: true);
       var composed = await _composerFor(
@@ -853,9 +873,12 @@ class StoreCore extends PluginCore {
       var landed = {
         for (var out in composed['written'] as List? ?? const []) '$out',
       };
+      var reasons = composed['failures'] as Map? ?? const {};
       uncomposed = {
         for (var job in jobs)
-          if (!landed.contains(job['out'])) p.basename(job['out']! as String),
+          if (!landed.contains(job['out']))
+            p.basename(job['out']! as String):
+                '${reasons[job['out']] ?? 'The frame gave no reason.'}',
       };
       // The composer writes what the framework encoded, which is RGBA like
       // every other capture. The alpha comes off here, at the last step, for
@@ -867,7 +890,7 @@ class StoreCore extends PluginCore {
             (job['out']! as String, job['out']! as String),
       ]);
     }
-    written.removeWhere(uncomposed.contains);
+    written.removeWhere(uncomposed.containsKey);
     await flattenPngFiles(flatten);
     return StoreExportSet(
       store: request.target.store,
@@ -879,6 +902,7 @@ class StoreCore extends PluginCore {
       images: written,
       failed: captured.failed,
       framesFailed: uncomposed.length,
+      frameFailures: uncomposed,
     );
   }
 
@@ -930,31 +954,34 @@ class StoreCore extends PluginCore {
   /// shipped as a file: the harness entrypoint imports a source, so the
   /// default has to be one. `defaultStoreFrame` is the function that decides
   /// per shot whether that means a composition or a pane of glass.
-  StoreFrameRunner _composerFor(StoreShotsApp app) =>
-      _composers.putIfAbsent(nameOf(app), () {
-        var root = _rootOf(app);
-        var frame = app.frame;
-        if (frame == null) {
-          frame = p.join(StoreFrameRunner.buildDirectory, 'default_frame.dart');
-          var file = File(p.join(root, frame))
-            ..parent.createSync(recursive: true);
-          const content =
-              '// GENERATED — flutterware default store frame.\n'
-              "import 'package:flutterware/store.dart';\n"
-              '\n'
-              'final storeFrame = defaultStoreFrame;\n';
-          // Left alone when already right: a touched mtime reads as an edit and
-          // recompiles for nothing.
-          if (!file.existsSync() || file.readAsStringSync() != content) {
-            file.writeAsStringSync(content);
-          }
-        }
-        return StoreFrameRunner(
-          packageRoot: root,
-          flutterSdkRoot: host.workspace.flutterSdk.root,
-          frameFile: frame,
-        );
-      });
+  StoreFrameRunner _composerFor(StoreShotsApp app) => _composers.putIfAbsent(
+    nameOf(app),
+    () => (_composerFactory ?? _liveComposer)(app),
+  );
+
+  StoreFrameRunner _liveComposer(StoreShotsApp app) {
+    var root = _rootOf(app);
+    var frame = app.frame;
+    if (frame == null) {
+      frame = p.join(StoreFrameRunner.buildDirectory, 'default_frame.dart');
+      var file = File(p.join(root, frame))..parent.createSync(recursive: true);
+      const content =
+          '// GENERATED — flutterware default store frame.\n'
+          "import 'package:flutterware/store.dart';\n"
+          '\n'
+          'final storeFrame = defaultStoreFrame;\n';
+      // Left alone when already right: a touched mtime reads as an edit and
+      // recompiles for nothing.
+      if (!file.existsSync() || file.readAsStringSync() != content) {
+        file.writeAsStringSync(content);
+      }
+    }
+    return StoreFrameRunner(
+      packageRoot: root,
+      flutterSdkRoot: host.workspace.flutterSdk.root,
+      frameFile: frame,
+    );
+  }
 
   final _composers = <String, StoreFrameRunner>{};
 

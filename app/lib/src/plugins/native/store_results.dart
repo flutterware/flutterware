@@ -66,6 +66,7 @@ class StoreExportSet {
     required this.images,
     this.failed = 0,
     this.framesFailed = 0,
+    this.frameFailures = const {},
   });
 
   /// `app-store` or `play`.
@@ -98,6 +99,10 @@ class StoreExportSet {
   /// and a reader can act on only one of them: a scenario that failed produced
   /// no capture, while this had a capture the frame pass could not read.
   final int framesFailed;
+
+  /// Why each of those was not written: the image's file name, spelled as
+  /// [images] would have it, to the error its frame met.
+  final Map<String, String> frameFailures;
 
   Map<String, Object?> toJson() => _$StoreExportSetToJson(this);
 }

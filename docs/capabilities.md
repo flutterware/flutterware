@@ -2055,6 +2055,7 @@ apps: List<StoreExportApp>
     images: List<String>   # File names, in the order they were captured, which is the order they were numbered in and the order the store will show them.
     failed: int   # Scenarios that failed while producing this set.
     framesFailed: int   # Shots whose frame could not be composed, and so were not written.
+    frameFailures: Map<String, String>   # Why each of those was not written: the image's file name, spelled as [images] would have it, to the error its frame met.
   error: String?   # Set when the app could not be run at all.
 count: int   # How many images were written, over every app, listing and locale.
 ```

@@ -134,11 +134,13 @@ class _Job {
 
 /// Every job in [manifest], composed and captured.
 ///
-/// Answers `{'written': [paths], 'failures': {slug: why}}` — the two halves a
-/// host needs, and a job is in exactly one of them. Visible so a test can put a
-/// job in front of it directly: the alternative is reaching the harness through
-/// a spawned `flutter_tester` and a service extension, which tests the
-/// transport rather than the rule.
+/// Answers `{'written': [paths], 'failures': {path: why}}` — the two halves a
+/// host needs, and a job that is not in the first is in the second. Both name a
+/// job by its `out`, because a slug does not: a set may hold one screen twice,
+/// as `02-menu` and `05-menu`. Visible so a test can put a job in front of it
+/// directly: the alternative is reaching the harness through a spawned
+/// `flutter_tester` and a service extension, which tests the transport rather
+/// than the rule.
 ///
 /// What that does not cover is an asset. `flutter test` answers asset reads
 /// from Dart, inside the test's own zone, where this program's guest asks the
@@ -162,6 +164,13 @@ Future<Map<String, Object?>> composeStoreFrames(
 
   var written = <String>[];
   var failures = <String, String>{};
+
+  // The first error each job met, by its `out`. The test binding keeps one
+  // error and folds a second into "Multiple exceptions (2) were detected",
+  // which says nothing about either, and a frame whose headline and caption
+  // both fail is an ordinary way to have two. The first is the cause; what
+  // follows it is often only the error screen not fitting.
+  var firstErrors = <String, String>{};
 
   // Declared and run the way the previews harness runs its audit: a `tester` is
   // the only thing that can pump and capture, and a `Declarer` of our own is
@@ -203,6 +212,11 @@ Future<Map<String, Object?>> composeStoreFrames(
             pixelRatio: canvas.pixelRatio,
           ),
         );
+        var reportError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          firstErrors[job.out] ??= details.exceptionAsString();
+          reportError?.call(details);
+        };
         try {
           var shot = StoreShot(
             image: switch (job.image) {
@@ -297,7 +311,7 @@ Future<Map<String, Object?>> composeStoreFrames(
             // Reported and **not written**: a store screenshot with a hole in
             // it is worse than a set that is visibly one short, because only
             // one of the two is noticed before upload.
-            failures[job.slug] = [
+            failures[job.out] = [
               for (var MapEntry(key: what, value: error) in unreadable.entries)
                 '$what: $error',
             ].join('\n');
@@ -306,9 +320,9 @@ Future<Map<String, Object?>> composeStoreFrames(
           if (!landed) {
             // What the frame threw first, when it did: a background that
             // fails to decode throws, and stays pending as well.
-            failures[job.slug] = switch (tester.takeException()) {
+            failures[job.out] = switch (tester.takeException()) {
               null => _stillLoading(pendingRealWork(assets), imageWait),
-              var thrown => '$thrown',
+              var thrown => firstErrors[job.out] ?? '$thrown',
             };
             return;
           }
@@ -319,12 +333,13 @@ Future<Map<String, Object?>> composeStoreFrames(
           // as a screenshot. Taken here, it is reported and not written,
           // which is also how a frame refuses a shot it cannot draw.
           if (tester.takeException() case var thrown?) {
-            failures[job.slug] = '$thrown';
+            failures[job.out] = firstErrors[job.out] ?? '$thrown';
             return;
           }
           await _capture(tester, job.out);
           written.add(job.out);
         } finally {
+          FlutterError.onError = reportError;
           reset();
         }
       });
@@ -335,8 +350,10 @@ Future<Map<String, Object?>> composeStoreFrames(
   for (var (index, test) in suite.group.entries.cast<backend.Test>().indexed) {
     var live = test.load(suite);
     var priorReporter = reportTestException;
-    reportTestException = (details, _) =>
-        failures[jobs[index].slug] ??= details.exceptionAsString();
+    reportTestException = (details, _) {
+      var out = jobs[index].out;
+      failures[out] ??= firstErrors[out] ?? details.exceptionAsString();
+    };
     try {
       await live.run();
     } finally {

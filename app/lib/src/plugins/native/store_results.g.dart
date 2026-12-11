@@ -31,6 +31,7 @@ Map<String, dynamic> _$StoreExportSetToJson(StoreExportSet instance) =>
       'images': instance.images,
       'failed': instance.failed,
       'framesFailed': instance.framesFailed,
+      'frameFailures': instance.frameFailures,
     };
 
 Map<String, dynamic> _$StoreOpenResultToJson(StoreOpenResult instance) =>

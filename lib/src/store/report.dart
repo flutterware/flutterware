@@ -54,6 +54,7 @@ class StoreShotsSet {
     this.slides = const [],
     this.failed = 0,
     this.framesFailed = 0,
+    this.frameFailures = const {},
   });
 
   /// Which declared app this set belongs to.
@@ -105,6 +106,14 @@ class StoreShotsSet {
   /// is why it reads as zero rather than refusing the file.
   final int framesFailed;
 
+  /// Why each of those was not written: its file name, to the error its frame
+  /// met. A name here is spelled the way [images] spells one.
+  ///
+  /// Added after [storeShotsReportVersion] 2 and absent from files written
+  /// before it, so a set can count a [framesFailed] that this says nothing
+  /// about.
+  final Map<String, String> frameFailures;
+
   final DateTime exportedAt;
 
   /// What makes two entries the same set. Deliberately not the store's locale:
@@ -126,6 +135,7 @@ class StoreShotsSet {
     if (slides.isNotEmpty) 'slides': slides,
     if (failed > 0) 'failed': failed,
     if (framesFailed > 0) 'framesFailed': framesFailed,
+    if (frameFailures.isNotEmpty) 'frameFailures': frameFailures,
     'exportedAt': exportedAt.toIso8601String(),
   };
 
@@ -144,6 +154,11 @@ class StoreShotsSet {
       slides: [for (var image in json['slides'] as List? ?? []) '$image'],
       failed: json['failed'] as int? ?? 0,
       framesFailed: json['framesFailed'] as int? ?? 0,
+      frameFailures: {
+        for (var MapEntry(:key, :value)
+            in (json['frameFailures'] as Map? ?? const {}).entries)
+          '$key': '$value',
+      },
       exportedAt: at,
     );
   }
