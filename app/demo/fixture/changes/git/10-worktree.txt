@@ -1,4 +1,4 @@
 worktree /recording
-HEAD 01aa79614a245dcc59b5124b5c8b3eafc8eab91f
+HEAD aaaca4448431bd3935552eae425189a9016f0ebc
 branch refs/heads/loyalty-stamps
 
