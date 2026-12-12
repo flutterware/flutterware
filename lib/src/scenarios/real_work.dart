@@ -260,9 +260,15 @@ class RealWorkBudget {
   /// the ceiling was reached — the previews harness does both, see
   /// `auditTrackedWait`. Ten minutes per entry is not an answer, and neither
   /// is a picture of a spinner that nobody is told about.
-  RealWorkBudget({this.trackedWait = realWorkWait});
+  ///
+  /// [wait] is the ceiling on the rest of what is announced, image decodes
+  /// and asset reads: [realWorkWait] unless the caller has a reason to allow
+  /// more. A scenario that runs out still has its picture, where a store
+  /// image that runs out is not written at all.
+  RealWorkBudget({this.trackedWait = realWorkWait, this.wait = realWorkWait});
 
   final Duration? trackedWait;
+  final Duration wait;
 
   /// Running only across the awaits below, so what it holds is time this step
   /// spent *waiting* and nothing else — a step whose settle takes a second
@@ -333,7 +339,7 @@ class RealWorkBudget {
         }
         continue;
       }
-      if (_spent.elapsed >= realWorkWait) return false;
+      if (_spent.elapsed >= wait) return false;
       _spent.start();
       try {
         await tester.runAsync(() => Future<void>.delayed(_waitingTurn));

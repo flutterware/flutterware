@@ -8,9 +8,11 @@
 /// [composeStoreFrames] to hold the other behaviour in place.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
@@ -31,6 +33,48 @@ class _ThrowingFrame extends StoreFrame {
 
   @override
   Widget build(BuildContext context) => throw StateError('no headline');
+}
+
+/// A frame that draws a picture of its own, through a provider that reads it
+/// on the real event loop.
+class _OwnPictureFrame extends StoreFrame {
+  const _OwnPictureFrame(super.shot);
+
+  static late String picture;
+
+  @override
+  Widget build(BuildContext context) => Image.file(File(picture));
+}
+
+/// A frame that draws an image whose bytes never arrive, beside its capture,
+/// for the first shot of the set.
+class _StuckFrame extends StoreFrame {
+  const _StuckFrame(super.shot);
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(child: Image(image: shot.image!)),
+      if (shot.index == 1) const Expanded(child: Image(image: _NeverLoads())),
+    ],
+  );
+}
+
+class _NeverLoads extends ImageProvider<_NeverLoads> {
+  const _NeverLoads();
+
+  @override
+  Future<_NeverLoads> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _NeverLoads key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(Completer<ImageInfo>().future);
+
+  @override
+  String toString() => 'NeverLoads';
 }
 
 /// An 8×8 PNG — a capture that decodes, to sit beside one that does not.
@@ -100,6 +144,24 @@ void main() {
     expect(result['failures'], containsPair('01-broken', contains('.png')));
   });
 
+  test('a capture that will not decode is not waited for', () async {
+    // Its answer is in as soon as the decode fails. The image cache counts it
+    // as loading for as long as it is there, though, so a job that went by
+    // the count alone would hold a set with one bad capture for `imageWait`,
+    // in every locale.
+    writeBad('01-broken.png');
+
+    var result = await composeStoreFrames(
+      _BareFrame.new,
+      manifest: manifestFor(['01-broken.png']),
+      imageWait: const Duration(minutes: 5),
+    );
+
+    expect((result['failures']! as Map).values, [
+      contains('unreadable capture'),
+    ]);
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
   test('a capture that is not there is reported the same way', () async {
     // Not a separate branch in the harness, and this is what says so: a read
     // that throws and a decode that throws leave by the same door.
@@ -161,5 +223,41 @@ void main() {
 
     expect(result['written'], ['${dir.path}/out/01-fine.png']);
     expect(result.containsKey('failures'), isFalse);
+  });
+
+  test('a picture the frame reads for itself is waited for', () async {
+    // `Image.file` starts its read inside the test's fake zone and needs both
+    // clocks to finish it, as an asset read does in the program an export
+    // runs. Waited for on the real clock alone, it never arrives.
+    writeGood('01-fine.png');
+    writeGood('logo.png');
+    _OwnPictureFrame.picture = '${dir.path}/logo.png';
+
+    var result = await composeStoreFrames(
+      _OwnPictureFrame.new,
+      manifest: manifestFor(['01-fine.png']),
+    );
+
+    expect(result.containsKey('failures'), isFalse);
+    expect(result['written'], ['${dir.path}/out/01-fine.png']);
+  });
+
+  test('an image that never loads fails alone, with a reason', () async {
+    // The last shot is the half that matters: the image cache goes on
+    // counting a load that never ends, and a job that waited for the one
+    // before it would fail too.
+    writeGood('01-stuck.png');
+    writeGood('02-fine.png');
+
+    var result = await composeStoreFrames(
+      _StuckFrame.new,
+      manifest: manifestFor(['01-stuck.png', '02-fine.png']),
+      imageWait: const Duration(seconds: 1),
+    );
+
+    expect((result['failures']! as Map).values, [
+      'still loading after 1 seconds: NeverLoads',
+    ]);
+    expect(result['written'], ['${dir.path}/out/02-fine.png']);
   });
 }

@@ -15,6 +15,10 @@
 - Store screenshots: a frame that throws while it builds is reported, and its
   image is not written. Its error screen used to be written and counted as a
   screenshot.
+- Store screenshots: a frame can draw assets, such as a logo with
+  `Image.asset`. The export used to wait forever for the first one. A picture
+  that has not loaded after 10 seconds now fails its own image, and the rest
+  of the set is exported.
 - Store screenshots: an export works while another process, such as an open
   studio, is composing the same package's frames. It used to fail with
   `does not compile`, naming a path under `build/tool/`.

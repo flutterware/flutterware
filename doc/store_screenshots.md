@@ -170,6 +170,11 @@ Widget build(BuildContext context) => switch (shot.image) {
 };
 ```
 
+Draw your logo and photos with `Image.asset`, as you do in the app. The export
+waits for every picture your frame draws. If one has not loaded after 10
+seconds, that image is not written and counts as a failed frame, and the rest
+of the set is exported.
+
 In `shot.set`, a slide's place is null too. `DefaultStoreFrame` draws a slide
 as its background with the `headline` in the middle, so a frame that uses it
 for screens can use it for slides as well.
