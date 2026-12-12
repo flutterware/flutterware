@@ -10,10 +10,10 @@ import 'package:flutterware/store.dart';
 /// The rule matters more than it looks: it is what decides whether an App Store
 /// screenshot is the app's own pixels or a composition around them, and it is
 /// read at compose time for every shot of every set.
-StoreShot _shot(StoreTarget target) => StoreShot(
-  image: MemoryImage(_pixel),
+StoreShot _shot(StoreTarget target, {bool slide = false}) => StoreShot(
+  image: slide ? null : MemoryImage(_pixel),
   imageSize: Size(target.device.width, target.device.height),
-  slug: 'home',
+  slug: slide ? 'opening' : 'home',
   index: 1,
   total: 1,
   locale: const Locale('en'),
@@ -57,6 +57,18 @@ void main() {
         defaultStoreFrame(_shot(targets['tablet-10']!)),
         isA<PlainStoreFrame>(),
       );
+    });
+
+    // A slide has no capture to draw 1:1, so a pane of glass has nothing to
+    // be a pane over on any canvas.
+    test('gives a slide the ground, on every canvas', () {
+      for (var target in [...appStore.targets, ...play.targets]) {
+        expect(
+          defaultStoreFrame(_shot(target, slide: true)),
+          isA<DefaultStoreFrame>(),
+          reason: target.id,
+        );
+      }
     });
 
     test('frames every set either way', () {
@@ -161,6 +173,52 @@ void main() {
       expect(bare.width, greaterThan(captioned.width));
       expect(bare.top, lessThan(captioned.top));
       expect(bare.width, lessThan(canvas.width));
+    });
+  });
+
+  group('a slide', () {
+    void fit(WidgetTester tester, StoreShot shot) {
+      tester.view.physicalSize = Size(
+        shot.canvas.width.toDouble(),
+        shot.canvas.height.toDouble(),
+      );
+      tester.view.devicePixelRatio = shot.canvas.pixelRatio;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets("is the default frame's ground and headline, no device", (
+      tester,
+    ) async {
+      var shot = _shot(appStore.targets.first, slide: true);
+      fit(tester, shot);
+      await tester.pumpWidget(
+        StoreFrameStage(
+          shot: shot,
+          child: DefaultStoreFrame(shot, headline: 'Coffee, your way'),
+        ),
+      );
+
+      expect(find.text('Coffee, your way'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+      expect(find.byType(StatusChrome), findsNothing);
+      // In the middle of the canvas, where a slide with nothing else on it
+      // puts its words — not in the band a device would sit under.
+      var words = tester.getCenter(find.text('Coffee, your way'));
+      expect(words.dy, closeTo(shot.canvas.logicalHeight / 2, 1));
+    });
+
+    testWidgets('is refused by the pane of glass, naming the slide', (
+      tester,
+    ) async {
+      var shot = _shot(appStore.targets.first, slide: true);
+      fit(tester, shot);
+      await tester.pumpWidget(
+        StoreFrameStage(shot: shot, child: PlainStoreFrame(shot)),
+      );
+
+      var error = tester.takeException();
+      expect(error, isA<FlutterError>());
+      expect('$error', contains('"opening" is a slide'));
     });
   });
 

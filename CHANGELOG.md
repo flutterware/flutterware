@@ -1,5 +1,28 @@
 ## Unreleased
 
+- Store screenshots: a listing can mix the app's screens with slides that
+  show nothing of the app, such as an opening slide, a page of photos or a
+  closing slide. `s.slide('Opening', tags: ['store'])` puts one in the
+  scenario where it goes, and it is numbered with the shots around it. The
+  app's frame draws it. See
+  [Slides with no app screen](doc/store_screenshots.md#slides-with-no-app-screen).
+  **Breaking:** `StoreShot.image` is now `ImageProvider?`, null for a slide,
+  and `StoreShot.set` is `List<ImageProvider?>`. A frame that draws
+  `Image(image: shot.image)` stops compiling: draw the slide when `image` is
+  null, or write `shot.image!` if your listing has no slides. An app with
+  slides and no `frame` is refused with their names. The manifest lists a
+  set's slides under `slides`.
+- Store screenshots: a frame that throws while it builds is reported, and its
+  image is not written. Its error screen used to be written and counted as a
+  screenshot.
+- Store screenshots: a frame can draw assets, such as a logo with
+  `Image.asset`. The export used to wait forever for the first one. A picture
+  that has not loaded after 10 seconds now fails its own image, and the rest
+  of the set is exported.
+- Store screenshots: an export works while another process, such as an open
+  studio, is composing the same package's frames. It used to fail with
+  `does not compile`, naming a path under `build/tool/`.
+
 - Scenarios: a run kept by copying its folder, and passed back as `baseline`
   or to `diff`, reads its artifacts from the copy, even when it ran in
   another checkout. `ScenarioRunReport.read` does too. Once the run it was

@@ -51,6 +51,7 @@ class StoreShotsSet {
     required this.directory,
     required this.images,
     required this.exportedAt,
+    this.slides = const [],
     this.failed = 0,
     this.framesFailed = 0,
   });
@@ -80,7 +81,17 @@ class StoreShotsSet {
   /// Relative to [output].
   final String directory;
 
+  /// Every image of the set, in the order the store shows them — slides
+  /// included, so an uploader that sends these in order sends the listing.
   final List<String> images;
+
+  /// Which of [images] are slides: drawn by the frame with no app screen in
+  /// them, from a scenario's `s.slide(…)`. A slide has no original under
+  /// `unframed/`, because there was nothing of the app to keep.
+  ///
+  /// Added after [storeShotsReportVersion] 2 and absent from files written
+  /// before it, where no set could hold one, so it reads as empty.
+  final List<String> slides;
 
   /// Scenarios that failed while producing this set — it is short by whatever
   /// they would have captured.
@@ -112,6 +123,7 @@ class StoreShotsSet {
     'output': output,
     'directory': directory,
     'images': images,
+    if (slides.isNotEmpty) 'slides': slides,
     if (failed > 0) 'failed': failed,
     if (framesFailed > 0) 'framesFailed': framesFailed,
     'exportedAt': exportedAt.toIso8601String(),
@@ -129,6 +141,7 @@ class StoreShotsSet {
       output: '${json['output']}',
       directory: '${json['directory']}',
       images: [for (var image in json['images'] as List? ?? []) '$image'],
+      slides: [for (var image in json['slides'] as List? ?? []) '$image'],
       failed: json['failed'] as int? ?? 0,
       framesFailed: json['framesFailed'] as int? ?? 0,
       exportedAt: at,

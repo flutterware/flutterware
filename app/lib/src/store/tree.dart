@@ -14,6 +14,7 @@
 library;
 
 import 'package:flutterware/plugins.dart';
+import 'package:flutterware/scenarios_report.dart';
 import 'package:path/path.dart' as p;
 
 /// The directory one set's images go in, relative to the package's output root.
@@ -167,3 +168,87 @@ bool storeShouldCompose({
   required bool hasFrame,
   required StoreTarget target,
 }) => hasFrame || target.needsComposition;
+
+/// One picture of a store set, as a scenario run declared it.
+class StorePicture {
+  const StorePicture({
+    required this.stem,
+    required this.capture,
+    this.statusBrightness,
+    this.navBrightness,
+  });
+
+  /// Its numbered name, without the extension — `03-order-placed`.
+  final String stem;
+
+  /// The app's screen, relative to the worktree, or null for a slide: a step
+  /// the scenario declared with `s.slide(…)`, which the frame draws with
+  /// nothing of the app in it.
+  final String? capture;
+
+  /// What the app declared through `SystemUiOverlayStyle` on this screen —
+  /// see `StoreShot.statusBrightness`. Null where it declared nothing, and on
+  /// a slide.
+  final String? statusBrightness;
+  final String? navBrightness;
+
+  bool get isSlide => capture == null;
+}
+
+/// The pictures a store set is made of, in the order its scenarios captured
+/// them, which is the order the store shows them in.
+///
+/// A named screen is a picture, and so is a slide. Any other named step is a
+/// beat of the flow with nothing to show in a listing (a document, a setup)
+/// and is left out, as is a step without the app's [tag] when it declares one.
+/// Slides are numbered with the screens around them, so a set that opens on a
+/// slide starts at `01-` with it.
+List<StorePicture> storePicturesOf(
+  Iterable<ScenarioRunOutcome> outcomes, {
+  String? tag,
+}) {
+  var pictures = <StorePicture>[];
+  for (var outcome in outcomes) {
+    for (var step in outcome.steps) {
+      var name = step.name;
+      if (name == null) continue;
+      var slide = step.kind == ScenarioStepKind.slide;
+      if (!slide && step.image == null) continue;
+      if (tag != null && !step.tags.contains(tag)) continue;
+      var number = (pictures.length + 1).toString().padLeft(2, '0');
+      pictures.add(
+        StorePicture(
+          stem: '$number-${storeSlug(name)}',
+          capture: slide ? null : step.image,
+          statusBrightness: step.statusBrightness,
+          navBrightness: step.navBrightness,
+        ),
+      );
+    }
+  }
+  return pictures;
+}
+
+/// Why a set with slides cannot be exported for an app that declares no
+/// frame, or null when it can.
+///
+/// A slide has nothing of the app in it, so all there is to draw on it is
+/// what a project's frame draws. Without one the default frame would put an
+/// empty ground in the listing, numbered as if it were a screenshot.
+String? storeSlidesWithoutFrame({
+  required String app,
+  required bool hasFrame,
+  required Iterable<StorePicture> pictures,
+}) {
+  if (hasFrame) return null;
+  var slides = [
+    for (var picture in pictures)
+      if (picture.isSlide) storeShotParts(picture.stem).$2,
+  ];
+  if (slides.isEmpty) return null;
+  var named = slides.map((slug) => '"$slug"').join(', ');
+  var which = slides.length == 1 ? 'its slide' : 'its ${slides.length} slides';
+  return '"$app" declares no frame, so nothing can draw $which ($named). A '
+      'slide has no app screen in it, so only your own frame can draw one. '
+      "Add `frame:` to this app's `StoreShotsApp` in tool/flutterware.dart.";
+}

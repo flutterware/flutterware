@@ -128,7 +128,10 @@ class _StoreFrameProgram extends TesterProgram {
   @override
   String writeEntrypoint(List<String> sources) {
     var path = p.join(packageRoot, lane.path, 'store_frames.dart');
-    var content = generateStoreFrameEntrypoint(frameFile: sources.single);
+    var content = generateStoreFrameEntrypoint(
+      frameFile: sources.single,
+      directory: lane.path,
+    );
     var file = File(path)..parent.createSync(recursive: true);
     // Left alone when it is already right: a touched mtime is what the source
     // invalidator reads as an edit, and would recompile for nothing.

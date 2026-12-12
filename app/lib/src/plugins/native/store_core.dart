@@ -470,6 +470,7 @@ class StoreCore extends PluginCore {
           // Merged rather than replaced, and written **per set** — for the
           // reason the on-disk replace is scoped, and so the panel's next
           // rebuild shows this set finished while the rest are still ghosts.
+          var images = _imagesOn(app, request.target, root: output, into: set);
           var merged =
               (StoreShotsReport.readFile(manifestFile) ??
                       const StoreShotsReport())
@@ -482,11 +483,12 @@ class StoreCore extends PluginCore {
                       storeLocale: set.locale,
                       output: output,
                       directory: set.directory,
-                      images: _imagesOn(
+                      images: images,
+                      slides: _slidesOn(
                         app,
                         request.target,
-                        root: output,
-                        into: set,
+                        captured,
+                        images: images,
                       ),
                       failed: set.failed,
                       framesFailed: set.framesFailed,
@@ -663,34 +665,46 @@ class StoreCore extends PluginCore {
       // `run.json`, neither of which a store export wants — but the raw report
       // a runner hands back is already the shape `ScenarioRunOutcome.fromJson`
       // reads, so there is nothing to reimplement and nothing to keep in sync.
+      var outcomes = [
+        for (var entry
+            in (raw['scenarios']! as List).cast<Map<String, Object?>>())
+          ScenarioRunOutcome.fromJson(entry),
+      ];
+      var pictures = storePicturesOf(outcomes, tag: app.tag);
+      // Refused before anything of this set is written: the slides are only
+      // known once the scenarios have run, and a listing with a blank canvas
+      // numbered among its screenshots is worse than no listing.
+      if (storeSlidesWithoutFrame(
+            app: nameOf(app),
+            hasFrame: app.frame != null,
+            pictures: pictures,
+          )
+          case var refusal?) {
+        throw ActionRefusal(refusal);
+      }
       var names = <String>[];
+      var slides = <String>{};
       var overlay = <String, ({String? status, String? nav})>{};
-      var failed = 0;
-      for (var entry
-          in (raw['scenarios']! as List).cast<Map<String, Object?>>()) {
-        var outcome = ScenarioRunOutcome.fromJson(entry);
-        if (!outcome.ok) failed++;
-        for (var step in outcome.steps) {
-          // A named step with no picture: a document or a notification beat,
-          // which is a step in the flow and not a screenshot of anything.
-          if (step.name == null || step.image == null) continue;
-          if (app.tag != null && !step.tags.contains(app.tag)) continue;
-          var number = (names.length + 1).toString().padLeft(2, '0');
-          var name = '$number-${storeSlug(step.name!)}.png';
-          // `step.image` is recorded relative to the worktree, which is what
-          // keeps a report portable between machines.
-          File(p.join(host.worktree.path, step.image!))
+      for (var picture in pictures) {
+        var name = '${picture.stem}.png';
+        names.add(name);
+        // A slide has no capture to copy: the frame draws all of it.
+        if (picture.capture case var capture?) {
+          // Recorded relative to the worktree, which is what keeps a report
+          // portable between machines.
+          File(p.join(host.worktree.path, capture))
               .copySync(p.join(into.path, name));
-          names.add(name);
-          // Kept beside the name rather than folded into it: `images` is a
-          // list of file names in half a dozen places, and the frame is the
-          // only reader that wants what the app declared while it was on
-          // screen.
-          overlay[name] = (
-            status: step.statusBrightness,
-            nav: step.navBrightness,
-          );
+        } else {
+          slides.add(name);
         }
+        // Kept beside the name rather than folded into it: `images` is a
+        // list of file names in half a dozen places, and the frame is the
+        // only reader that wants what the app declared while it was on
+        // screen.
+        overlay[name] = (
+          status: picture.statusBrightness,
+          nav: picture.navBrightness,
+        );
       }
       if (Directory(run).existsSync()) {
         Directory(run).deleteSync(recursive: true);
@@ -699,8 +713,9 @@ class StoreCore extends PluginCore {
         directory: into.path,
         request: request,
         images: names,
+        slides: slides,
         overlay: overlay,
-        failed: failed,
+        failed: outcomes.where((outcome) => !outcome.ok).length,
       );
     }
   }
@@ -792,22 +807,22 @@ class StoreCore extends PluginCore {
         into.path,
         storeFileNameFor(app.layout, request.target, stem),
       );
-      var source = p.join(captured.directory, name);
-      if (compose) {
+      // A slide has no source: the frame draws it with nothing of the app.
+      var source = captured.sourceOf(name);
+      if (compose && source != null) {
         // The original, kept beside the listing. Named the readable way —
         // `unframed/play/phone/en-US/03-cart.png` — because a person is the
-        // only reader it has.
+        // only reader it has. A slide has none to keep.
         flatten.add((source, p.join(unframedInto.path, name)));
       }
       {
         jobs.add({
-          'image': source,
+          'image': ?source,
           // Every image of the set, so a frame can reach a neighbour — see
           // `StoreShot.set`. Paths only: nothing is read until a frame paints
-          // it.
+          // it. Null where the neighbour is a slide.
           'set': [
-            for (var sibling in captured.images)
-              p.join(captured.directory, sibling),
+            for (var sibling in captured.images) captured.sourceOf(sibling),
           ],
           'out': out,
           'slug': stem.replaceFirst(RegExp(r'^\d+-'), ''),
@@ -865,6 +880,27 @@ class StoreCore extends PluginCore {
       failed: captured.failed,
       framesFailed: uncomposed.length,
     );
+  }
+
+  /// Which of [images] are slides, by their file names in the tree.
+  ///
+  /// From the capture, which knows every slide of the set even when `--shot`
+  /// wrote one image of it, and kept to what is on disk, which is what the
+  /// manifest records.
+  List<String> _slidesOn(
+    StoreShotsApp app,
+    StoreTarget target,
+    _CapturedSet captured, {
+    required List<String> images,
+  }) {
+    var slides = {
+      for (var name in captured.slides)
+        storeFileNameFor(app.layout, target, p.basenameWithoutExtension(name)),
+    };
+    return [
+      for (var image in images)
+        if (slides.contains(image)) image,
+    ];
   }
 
   /// What a set holds on disk, right now, in the order a store will show it.
@@ -1070,13 +1106,23 @@ class _CapturedSet {
     required this.directory,
     required this.request,
     required this.images,
+    required this.slides,
     required this.overlay,
     required this.failed,
   });
 
   final String directory;
   final _SetRequest request;
+
+  /// Every image of the set, in order — slides included.
   final List<String> images;
+
+  /// Which of [images] are slides, which have no capture in [directory].
+  final Set<String> slides;
+
+  /// Where [name]'s capture is, or null for a slide.
+  String? sourceOf(String name) =>
+      slides.contains(name) ? null : p.join(directory, name);
 
   /// The `SystemUiOverlayStyle` each shot was captured under, by image name —
   /// what tells the frame whether to draw the status bar's icons dark or

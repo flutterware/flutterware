@@ -402,6 +402,13 @@ jobs:
           case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      # The action below extracts Flutter with `unzip`, which the Windows image
+      # has not had since its 2026-12-07 release. This goes once the action or
+      # the image has its own answer:
+      # https://github.com/actions/runner-images/issues/15504
+      - name: Install unzip where the image has none
+        shell: bash
+        run: command -v unzip || choco install unzip --no-progress -y
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ steps.pin.outputs.version }}

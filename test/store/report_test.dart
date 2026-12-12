@@ -94,6 +94,29 @@ void main() {
         '/out/play/phone/01-welcome.png',
       );
       expect(read['shop/play/phone/en']!.storeLocale, 'en-UP');
+      expect(read['shop/play/phone/en']!.slides, isEmpty);
+    });
+
+    // A slide is one of the set's images, in its place, so an uploader that
+    // sends `images` in order sends the listing. `slides` only says which of
+    // them have no app screen, and so no original under `unframed/`.
+    test('round-trips which images are slides', () {
+      var written = StoreShotsSet(
+        app: 'shop',
+        store: 'play',
+        deviceClass: 'phone',
+        appLocale: 'en',
+        storeLocale: 'en-US',
+        output: '/out',
+        directory: 'play/phone',
+        images: const ['01-opening.png', '02-menu.png', '03-closing.png'],
+        slides: const ['01-opening.png', '03-closing.png'],
+        exportedAt: DateTime(2026, 12, 11),
+      );
+      StoreShotsReport(sets: [written]).writeTo(file());
+      var read = StoreShotsReport.readFile(file())!['shop/play/phone/en']!;
+      expect(read.images, written.images);
+      expect(read.slides, ['01-opening.png', '03-closing.png']);
     });
 
     // Three ways of having nothing, and a panel treats them alike: it draws

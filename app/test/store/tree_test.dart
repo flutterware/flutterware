@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutterware/plugins.dart';
+import 'package:flutterware/scenarios_report.dart';
 import 'package:flutterware_app/src/store/tree.dart';
 
 /// Where an exported image lands.
@@ -284,6 +285,119 @@ void main() {
       for (var target in [...appStore.targets, ...play.targets]) {
         expect(storeShouldCompose(hasFrame: true, target: target), isTrue);
       }
+    });
+  });
+
+  group('the pictures a set is made of', () {
+    var index = 0;
+    ScenarioRunStep step(
+      String? name, {
+      ScenarioStepKind kind = ScenarioStepKind.screen,
+      List<String> tags = const ['store'],
+    }) => ScenarioRunStep(
+      index: ++index,
+      position: '#$index',
+      auto: name == null,
+      name: name,
+      tags: tags,
+      kind: kind,
+      image: kind == ScenarioStepKind.screen ? 'run/$index.png' : null,
+      statusBrightness: kind == ScenarioStepKind.screen ? 'light' : null,
+    );
+
+    ScenarioRunOutcome run(List<ScenarioRunStep> steps) => ScenarioRunOutcome(
+      file: 'shop_test.dart',
+      name: 'listing',
+      ok: true,
+      steps: steps,
+    );
+
+    test('slides are numbered with the screens around them', () {
+      var pictures = storePicturesOf([
+        run([
+          step('Opening', kind: ScenarioStepKind.slide),
+          step('Menu'),
+          step(null),
+          step('Three photos', kind: ScenarioStepKind.slide),
+          step('Cart'),
+        ]),
+        run([step('Closing', kind: ScenarioStepKind.slide)]),
+      ], tag: 'store');
+
+      expect(pictures.map((p) => p.stem), [
+        '01-opening',
+        '02-menu',
+        '03-three-photos',
+        '04-cart',
+        '05-closing',
+      ]);
+      expect(pictures.map((p) => p.isSlide), [true, false, true, false, true]);
+      expect(pictures[1].capture, 'run/2.png');
+      expect(pictures[1].statusBrightness, 'light');
+    });
+
+    test('keeps a slide by the tag, as it keeps a screen', () {
+      var pictures = storePicturesOf([
+        run([
+          step('Opening', kind: ScenarioStepKind.slide, tags: const []),
+          step('Menu'),
+          step('Closing', kind: ScenarioStepKind.slide),
+        ]),
+      ], tag: 'store');
+
+      expect(pictures.map((p) => p.stem), ['01-menu', '02-closing']);
+    });
+
+    // A document or a setup is a beat of the flow with nothing to show in a
+    // listing. A slide is the one beat without a screen that is a picture.
+    test('leaves out the beats that are not pictures', () {
+      var pictures = storePicturesOf([
+        run([
+          step('fresh account', kind: ScenarioStepKind.setup),
+          step('Menu'),
+          step('receipt', kind: ScenarioStepKind.document),
+        ]),
+      ]);
+
+      expect(pictures.map((p) => p.stem), ['01-menu']);
+    });
+  });
+
+  group('slides without a frame', () {
+    var screen = const StorePicture(stem: '02-menu', capture: 'run/2.png');
+    var slides = [
+      const StorePicture(stem: '01-opening', capture: null),
+      screen,
+      const StorePicture(stem: '03-closing', capture: null),
+    ];
+
+    test('are refused, naming each one', () {
+      var refusal = storeSlidesWithoutFrame(
+        app: 'shop',
+        hasFrame: false,
+        pictures: slides,
+      );
+      expect(refusal, contains('"shop" declares no frame'));
+      expect(refusal, contains('its 2 slides ("opening", "closing")'));
+      expect(refusal, contains('`frame:`'));
+    });
+
+    test('are fine once the app declares a frame', () {
+      expect(
+        storeSlidesWithoutFrame(app: 'shop', hasFrame: true, pictures: slides),
+        isNull,
+      );
+    });
+
+    test('are no concern to a set that has none', () {
+      expect(
+        storeSlidesWithoutFrame(
+          app: 'shop',
+          hasFrame: false,
+          pictures: [screen],
+        ),
+        isNull,
+      );
     });
   });
 }

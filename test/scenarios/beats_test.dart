@@ -28,6 +28,7 @@ void main() {
         ScenarioCaptureKind.document => 'document ${capture.name}',
         ScenarioCaptureKind.notification => 'notification',
         ScenarioCaptureKind.setup => 'setup ${capture.name}',
+        ScenarioCaptureKind.slide => 'slide ${capture.name}',
       },
   ];
 
@@ -52,6 +53,31 @@ void main() {
       // Its own index in the run, chained onto the step before it — which is
       // what lets a comparison align it by name like any other step.
       expect(beat.parent, captures[1].index);
+    });
+  });
+
+  group('a slide is a step of its own', () {
+    scenario('named and tagged in its place, with nothing drawn for it', (
+      s,
+    ) async {
+      await s.slide('Opening', tags: ['store']);
+      await s.pumpWidget(const _App());
+      await s.screen('Home', tags: ['store']);
+      await s.slide('Closing', tags: ['store']);
+    });
+    tearDown(() {
+      expect(shape(), ['slide Opening', 'Home', 'slide Closing']);
+      var opening = captures.first;
+      expect(opening.verb, 'slide');
+      expect(opening.tags, ['store']);
+      // Nothing of the app is in a slide, so nothing is rendered for one.
+      expect(opening.bytes, isNull);
+      expect(opening.parent, isNull, reason: 'the flow starts here');
+      // In the chain like any step, which is what numbers it among the
+      // screens in a store set.
+      expect(captures[1].parent, opening.index);
+      expect(captures.last.parent, captures[1].index);
+      expect(captures.last.bytes, isNull);
     });
   });
 

@@ -103,12 +103,13 @@ class CoffeeStoreFrame extends StoreFrame {
       child: Stack(
         children: [
           Positioned.fill(child: ColoredBox(color: Color(0xFF2C1B14))),
-          Positioned(
-            left: 24,
-            right: 24,
-            bottom: 0,
-            child: Image(image: shot.image),
-          ),
+          if (shot.image case var screen?)
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: 0,
+              child: Image(image: screen),
+            ),
         ],
       ),
     );
@@ -119,6 +120,7 @@ class CoffeeStoreFrame extends StoreFrame {
 The file must export a top-level `storeFrame`. The `StoreShot` it gets carries:
 
 - `image`: the app's screen for this shot, and `set`: every screen in the set.
+  Both hold null for a [slide](#slides-with-no-app-screen).
 - `index` and `total`: where this image sits in the listing.
 - `slug` (like `order-placed`), `locale` and `device`: enough to pick a
   headline per shot and per language.
@@ -131,6 +133,56 @@ The demo's [frame](../examples/brewline/lib/store_frame.dart) uses all of
 this: a phone body with the status bar `StatusChrome` draws, a headline read
 from a per-language file, one of the app's own widgets lifted out of each
 screen, and a scene continuing from one image to the next.
+
+## Slides with no app screen
+
+Some images in a listing show nothing of the app: an opening slide with your
+logo and tagline, a page of photos, a closing slide naming the platforms. Put
+each one in the scenario where it goes, with `s.slide`:
+
+```dart
+scenario('Store listing', (s) async {
+  await s.slide('Opening', tags: ['store']);
+  await s.pumpWidget(const ShopApp(), shot: Shot('Menu', tags: ['store']));
+  await s.tap('Cappuccino', shot: Shot('Drink', tags: ['store']));
+  await s.slide('Photos', tags: ['store']);
+  await s.slide('Closing', tags: ['store']);
+});
+```
+
+A slide is numbered and named like a shot, so this set is `01-opening.png`,
+`02-menu.png`, `03-drink.png`, `04-photos.png` and `05-closing.png`, in that
+order. `tag` keeps or drops a slide the same way it does a shot. A slide takes
+no picture, so it costs nothing to run.
+
+Your frame draws all of a slide. It gets a `StoreShot` whose `image` is null,
+and picks what to draw from its `slug`:
+
+```dart
+@override
+Widget build(BuildContext context) => switch (shot.image) {
+  null => switch (shot.slug) {
+    'opening' => OpeningSlide(shot),
+    'photos' => PhotosSlide(shot),
+    _ => ClosingSlide(shot),
+  },
+  var screen => PhoneOnGround(shot, screen),
+};
+```
+
+Draw your logo and photos with `Image.asset`, as you do in the app. The export
+waits for every picture your frame draws. If one has not loaded after 10
+seconds, that image is not written and counts as a failed frame, and the rest
+of the set is exported.
+
+In `shot.set`, a slide's place is null too. `DefaultStoreFrame` draws a slide
+as its background with the `headline` in the middle, so a frame that uses it
+for screens can use it for slides as well.
+
+An app that declares no `frame` cannot export slides: the export stops and
+names them, because nothing would draw on them. A slide has nothing under
+`unframed/`, and the manifest lists it in `images`, in its place, and again in
+`slides`.
 
 ## Export and look
 

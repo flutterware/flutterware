@@ -135,6 +135,23 @@ void main() {
       expect(beat.bytes, 12);
       expect(beat.image, isNull);
       expect(beat.tree, isNull);
+      // A slide carries its name and tags and nothing else: what it shows is
+      // drawn by whoever reads it.
+      var slide = ScenarioRunStep.fromJson(
+        ScenarioRunStep(
+          index: 3,
+          position: '#3',
+          auto: false,
+          name: 'Opening',
+          tags: const ['store'],
+          kind: ScenarioStepKind.slide,
+          verb: 'slide',
+        ).toJson(),
+      );
+      expect(slide.kind, ScenarioStepKind.slide);
+      expect(slide.name, 'Opening');
+      expect(slide.tags, ['store']);
+      expect(slide.image, isNull);
     });
 
     test('a healthy record stays the size it was', () {
