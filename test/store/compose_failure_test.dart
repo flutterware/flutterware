@@ -46,6 +46,29 @@ class _OwnPictureFrame extends StoreFrame {
   Widget build(BuildContext context) => Image.file(File(picture));
 }
 
+/// Two frames that fill the canvas with the capture: one with an `Image`, the
+/// other with a background, which is not a widget the harness can find.
+class _FillFrame extends StoreFrame {
+  const _FillFrame(super.shot);
+
+  @override
+  Widget build(BuildContext context) => SizedBox.expand(
+    child: Image(image: shot.image!, fit: BoxFit.fill),
+  );
+}
+
+class _BackgroundFrame extends StoreFrame {
+  const _BackgroundFrame(super.shot);
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      image: DecorationImage(image: shot.image!, fit: BoxFit.fill),
+    ),
+    child: const SizedBox.expand(),
+  );
+}
+
 /// A frame that draws an image whose bytes never arrive, beside its capture,
 /// for the first shot of the set.
 class _StuckFrame extends StoreFrame {
@@ -298,6 +321,28 @@ void main() {
 
     expect(result.containsKey('failures'), isFalse);
     expect(result['written'], ['${dir.path}/out/01-fine.png']);
+  });
+
+  test('a capture drawn as a background is waited for', () async {
+    writeGood('01-fine.png');
+    var out = File('${dir.path}/out/01-fine.png');
+
+    await composeStoreFrames(
+      _FillFrame.new,
+      manifest: manifestFor(['01-fine.png']),
+    );
+    var asImage = out.readAsBytesSync();
+    // The second compose has to load it for itself.
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    out.deleteSync();
+    await composeStoreFrames(
+      _BackgroundFrame.new,
+      manifest: manifestFor(['01-fine.png']),
+    );
+
+    expect(out.readAsBytesSync(), asImage);
   });
 
   test('an image that never loads fails alone, with a reason', () async {
