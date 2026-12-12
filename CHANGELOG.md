@@ -15,6 +15,9 @@
 - Store screenshots: a frame that throws while it builds is reported, and its
   image is not written. Its error screen used to be written and counted as a
   screenshot.
+- Store screenshots: an export works while another process, such as an open
+  studio, is composing the same package's frames. It used to fail with
+  `does not compile`, naming a path under `build/tool/`.
 
 - Scenarios: a run kept by copying its folder, and passed back as `baseline`
   or to `diff`, reads its artifacts from the copy, even when it ran in

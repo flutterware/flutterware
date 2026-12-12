@@ -28,12 +28,13 @@ const storeFrameSymbol = 'storeFrame';
 /// frame, handed to [runStoreFrameHarness].
 ///
 /// [frameFile] is package-relative and usually sits outside `lib/`, so it has
-/// no `package:` URI and the import is relative to the entrypoint's own
-/// directory — exactly what the scenario harness's generator does for scenario
-/// files.
+/// no `package:` URI and the import is relative to [directory], the
+/// entrypoint's own — exactly what the scenario harness's generator does for
+/// scenario files. Required, because that directory is not fixed: a runner
+/// whose usual one is taken by another process builds somewhere deeper.
 String generateStoreFrameEntrypoint({
   required String frameFile,
-  String directory = 'build/flutterware/store_frames',
+  required String directory,
 }) {
   var import = p.url.relative(frameFile, from: directory);
   return '''
