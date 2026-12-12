@@ -7060,6 +7060,11 @@ final resultShapes = <String, ResultShape>{
               'type': 'int',
               'doc': 'Shots whose frame could not be composed, and so were not written.',
             },
+            <String, Object?>{
+              'name': 'frameFailures',
+              'type': 'Map<String, String>',
+              'doc': 'Why each of those was not written: the image\'s file name, spelled as [images] would have it, to the error its frame met.',
+            },
           ],
         },
       },
@@ -7137,6 +7142,11 @@ final resultShapes = <String, ResultShape>{
                     'type': 'int',
                     'doc': 'Shots whose frame could not be composed, and so were not written.',
                   },
+                  <String, Object?>{
+                    'name': 'frameFailures',
+                    'type': 'Map<String, String>',
+                    'doc': 'Why each of those was not written: the image\'s file name, spelled as [images] would have it, to the error its frame met.',
+                  },
                 ],
               },
             },
@@ -7201,6 +7211,11 @@ final resultShapes = <String, ResultShape>{
         'type': 'int',
         'doc':
             'Shots whose frame could not be composed, and so were not written.',
+      },
+      <String, Object?>{
+        'name': 'frameFailures',
+        'type': 'Map<String, String>',
+        'doc': 'Why each of those was not written: the image\'s file name, spelled as [images] would have it, to the error its frame met.',
       },
     ],
   }),

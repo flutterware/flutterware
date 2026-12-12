@@ -77,10 +77,9 @@ class StoreShot {
   /// far and you pay far — a set is up to ten canvases of several megapixels
   /// each.
   ///
-  /// The harness precaches whatever the frame actually placed, so an `Image`
-  /// widget from this list arrives painted. A provider handed to something
-  /// that is not an `Image` — a `DecorationImage`, a custom painter — is not
-  /// found and will capture as a hole.
+  /// The export waits for what the frame actually placed, so a picture from
+  /// this list arrives painted, in an `Image` or as a `DecorationImage`. One
+  /// that does not arrive in 10 seconds fails this shot's image.
   final List<ImageProvider?> set;
 
   /// What [image] is, in the device's logical pixels — the size the app laid

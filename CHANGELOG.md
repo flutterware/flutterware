@@ -22,6 +22,15 @@
 - Store screenshots: an export works while another process, such as an open
   studio, is composing the same package's frames. It used to fail with
   `does not compile`, naming a path under `build/tool/`.
+- Store screenshots: an export says why an image was not written. The result of
+  `fw run store export` has a `frameFailures` map in each set, from the image's
+  file name to the error its frame met, such as `no headline for fr`. The
+  manifest and `StoreShotsSet` have it too, and the **Store** panel shows the
+  first error when the export ends, and up to three on each set. An export used
+  to give a count, `framesFailed`, which is still there.
+- Store screenshots: `fw run store export --shot=menu` reports the frame's
+  error when the frame fails on that shot. It used to say that `menu` matched
+  nothing.
 
 - Scenarios: a run kept by copying its folder, and passed back as `baseline`
   or to `diff`, reads its artifacts from the copy, even when it ran in

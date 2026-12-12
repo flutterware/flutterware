@@ -30,6 +30,67 @@ export 'store_core.dart' show StoreCore, storePluginId;
 /// `StorePlugin(image: …)`.
 typedef StoreImage = ImageProvider Function(String path);
 
+/// What an export came to, in the panel's one line: how many images it wrote,
+/// and for the ones it did not, how many and why the first of them.
+///
+/// The first and no more. The line also holds the source and the age, and
+/// each set's card says the rest.
+@visibleForTesting
+String storeOutcomeOf(StoreExportResult result) {
+  if (result.apps.map((app) => app.error).nonNulls.firstOrNull
+      case var error?) {
+    return error;
+  }
+  var count = result.count;
+  var written = '$count ${count == 1 ? 'image' : 'images'} written';
+  var failures = [
+    for (var app in result.apps)
+      for (var set in app.sets)
+        for (var MapEntry(key: image, value: why) in set.frameFailures.entries)
+          // Where it would have been, because the set that failed may not be
+          // one the panel is showing: another language, or another app.
+          (
+            [
+              if (result.apps.length > 1) app.app,
+              set.directory,
+              image,
+            ].join('/'),
+            why,
+          ),
+  ];
+  if (failures.isEmpty) return written;
+  var (image, why) = failures.first;
+  return '$written, ${failures.length} not written. '
+      '${failures.length == 1 ? '' : 'First: '}$image: ${_firstLine(why)}';
+}
+
+/// What a set's card says about the images its frame failed on: each by name
+/// with its reason, up to three.
+///
+/// A manifest written before the reasons were kept has the count alone.
+@visibleForTesting
+String storeFrameFailuresOf(StoreShotsSet set) {
+  var failed = set.framesFailed;
+  var reasons = set.frameFailures;
+  if (reasons.isEmpty) {
+    return '$failed ${failed == 1 ? 'image was' : 'images were'} not written. '
+        'Export again to see why.';
+  }
+  const shown = 3;
+  return [
+    failed == 1
+        ? '1 image was not written, because its frame failed:'
+        : '$failed images were not written, because their frames failed:',
+    for (var MapEntry(key: image, value: why) in reasons.entries.take(shown))
+      '$image: ${_firstLine(why)}',
+    if (reasons.length > shown) 'and ${reasons.length - shown} more',
+  ].join('\n');
+}
+
+/// A framework error's first line is what went wrong. The rest is advice and
+/// a widget tree, which the export's result keeps whole.
+String _firstLine(String why) => why.trim().split('\n').first;
+
 /// The listing, as it was last exported.
 ///
 /// **Two truths, and they come from different places.** The *structure* — which
@@ -104,12 +165,7 @@ class _StorePanelState extends State<_StorePanel> {
       if (!mounted) return;
       setState(() {
         _outcome = switch (result) {
-          StoreExportResult(:var count, :var apps) => (
-            app: app,
-            text:
-                apps.map((a) => a.error).nonNulls.firstOrNull ??
-                '$count ${count == 1 ? 'image' : 'images'} written',
-          ),
+          StoreExportResult() => (app: app, text: storeOutcomeOf(result)),
           _ => null,
         };
       });
@@ -658,19 +714,14 @@ class _SetCard extends StatelessWidget {
         ],
         // Its own note rather than a number added to the one above: the two
         // fail at different passes and are fixed differently — a scenario
-        // that failed is the app's problem, a shot that would not compose is
-        // the capture's.
+        // that failed is the app's problem, an image that would not compose
+        // is the frame's.
         if (set != null && set!.framesFailed > 0) ...[
           const Gap(FwSpacing.md),
           StoreNote(
             tone: colors.red,
             icon: Icons.broken_image_outlined,
-            text:
-                '${set!.framesFailed} shot'
-                '${set!.framesFailed == 1 ? '' : 's'} could not be composed '
-                'onto this canvas and ${set!.framesFailed == 1 ? 'was' : 'were'} '
-                'not written because the capture would not decode. Export '
-                'again.',
+            text: storeFrameFailuresOf(set!),
           ),
         ],
       ],

@@ -212,6 +212,29 @@ description above the demo's five images](https://raw.githubusercontent.com/flut
 **Preview listing** shows a set the way the store page will: the images in a
 row, under the app's name and description.
 
+### When an image is missing
+
+If your frame throws on a shot, or a picture it draws cannot be read or does
+not load in time, that image is not written and the others are. The export says
+which image and why:
+
+```json
+"images": ["01-menu.png", "03-order-placed.png"],
+"framesFailed": 1,
+"frameFailures": {
+  "02-drink.png": "Bad state: no headline for fr"
+}
+```
+
+The **Store** panel shows the first error when the export ends, and each set
+lists its own. To try one image again after a fix, run
+`fw run store export --shot=drink`.
+
+`frameFailures` is also in the manifest, `.store/manifest.json` in the app's
+output folder. A script can read it with `StoreShotsReport.read` from
+`package:flutterware/store_report.dart`, for example to stop an upload when an
+image is missing.
+
 ## Reference
 
 [`flutterware.store` in the capabilities reference](../docs/capabilities.md#flutterwarestore).
