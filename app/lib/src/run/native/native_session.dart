@@ -25,9 +25,16 @@ import 'native_logs.dart';
 /// driver learns things (Android's package, the simulator's window) that a
 /// per-call driver would keep rediscovering.
 class NativeSession {
-  NativeSession(this.handle);
+  /// `findAdb` and `ensureHelper` stand in for the real tools under test.
+  NativeSession(
+    this.handle, {
+    @visibleForTesting this._findAdb = AdbNativeDriver.findAdb,
+    @visibleForTesting this._ensureHelper = AxNativeDriver.ensureHelper,
+  });
 
   final RunHandle handle;
+  final String? Function() _findAdb;
+  final Future<String?> Function() _ensureHelper;
 
   NativeDriver? _driver;
   Future<NativeDriver?>? _resolving;
@@ -55,8 +62,7 @@ class NativeSession {
   Future<bool> get isAvailable async {
     if (debugAvailable case var forced?) return forced;
     if (_available case var known?) return known;
-    var adb = AdbNativeDriver.findAdb();
-    if (adb != null && await AdbNativeDriver.owns(handle.device, adb)) {
+    if (await _owningAdb() != null) {
       return _available = true;
     }
     if (!Platform.isMacOS) return _available = false;
@@ -88,8 +94,7 @@ class NativeSession {
   Future<NativeLogSource?>? _resolvingLog;
 
   Future<NativeLogSource?> _resolveLogSource() async {
-    var adb = AdbNativeDriver.findAdb();
-    if (adb != null && await AdbNativeDriver.owns(handle.device, adb)) {
+    if (await _owningAdb() case var adb?) {
       return AndroidLogSource(serial: handle.device, adb: adb);
     }
     if (!Platform.isMacOS) return null;
@@ -122,8 +127,7 @@ class NativeSession {
   Future<DeviceSettings?>? _resolvingSettings;
 
   Future<DeviceSettings?> _resolveSettings() async {
-    var adb = AdbNativeDriver.findAdb();
-    if (adb != null && await AdbNativeDriver.owns(handle.device, adb)) {
+    if (await _owningAdb() case var adb?) {
       return AdbDeviceSettings(serial: handle.device, adb: adb);
     }
     if (!Platform.isMacOS) return null;
@@ -137,9 +141,19 @@ class NativeSession {
     return null;
   }
 
+  /// The `adb` this run's device answers to, or null when it is not Android.
+  ///
+  /// A macOS run is not asked about: the answer is known, and the first
+  /// `adb devices` on a machine starts adb's background server.
+  Future<String?> _owningAdb() async {
+    if (handle.device == 'macos') return null;
+    var adb = _findAdb();
+    if (adb == null) return null;
+    return await AdbNativeDriver.owns(handle.device, adb) ? adb : null;
+  }
+
   Future<NativeDriver?> _resolve() async {
-    var adb = AdbNativeDriver.findAdb();
-    if (adb != null && await AdbNativeDriver.owns(handle.device, adb)) {
+    if (await _owningAdb() case var adb?) {
       return _driver = AdbNativeDriver(serial: handle.device, adb: adb);
     }
     if (!Platform.isMacOS) return null;
@@ -147,29 +161,33 @@ class NativeSession {
     // The two Apple targets are one mechanism pointed at two processes: the
     // simulator is a Mac app whose accessibility tree contains the whole
     // simulated device, and a macOS run is that same API on the app's own pid.
-    var simulator = await _bootedSimulator(handle.device);
-    var helper = await AxNativeDriver.ensureHelper();
-    if (helper == null) return null;
-    if (simulator != null) {
-      return _driver = AxNativeDriver(
-        platform: 'ios-simulator',
-        helper: helper,
-        app: 'com.apple.iphonesimulator',
-        // Scoped to this device's window: a Mac can run several simulators,
-        // and an unscoped walk would also drag in the host's menu bar.
-        window: simulator,
-      )..simulatorUdid = handle.device;
-    }
+    //
+    // Either way the target comes before the helper. The first use compiles
+    // the helper with `swiftc`, which is slow on a busy machine, and with
+    // nothing to drive it is never used.
     if (handle.device == 'macos') {
       var bundle = await macosBundle();
       if (bundle == null) return null;
+      var helper = await _ensureHelper();
+      if (helper == null) return null;
       return _driver = AxNativeDriver(
         platform: 'macos',
         helper: helper,
         app: bundle,
       );
     }
-    return null;
+    var simulator = await _bootedSimulator(handle.device);
+    if (simulator == null) return null;
+    var helper = await _ensureHelper();
+    if (helper == null) return null;
+    return _driver = AxNativeDriver(
+      platform: 'ios-simulator',
+      helper: helper,
+      app: 'com.apple.iphonesimulator',
+      // Scoped to this device's window: a Mac can run several simulators,
+      // and an unscoped walk would also drag in the host's menu bar.
+      window: simulator,
+    )..simulatorUdid = handle.device;
   }
 
   /// The window title of [device] if it is a booted simulator, else null.

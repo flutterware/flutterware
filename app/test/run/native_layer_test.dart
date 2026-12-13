@@ -299,6 +299,52 @@ void main() {
       expect(await session().macosBundle(executables: const []), isNull);
     });
 
+    group('the driver', () {
+      late List<String> asked;
+
+      NativeSession session() => NativeSession(
+        RunHandle(
+          worktree: worktree.path,
+          worktreeName: 'wt',
+          device: 'macos',
+          entrypoint: 'lib/main_dev.dart',
+          package: 'app',
+          launcherPid: 1,
+          startedAt: DateTime.utc(2026),
+        ),
+        findAdb: () {
+          asked.add('adb');
+          return null;
+        },
+        ensureHelper: () async {
+          asked.add('helper');
+          return '/helper';
+        },
+      );
+
+      setUp(() => asked = []);
+
+      test('is refused with no tool started when there is no bundle', () async {
+        // adb's first call starts a server and the helper's compiles Swift.
+        // On a busy CI machine that outlasted a two-minute test timeout.
+        expect(await session().driver(), isNull);
+        expect(asked, isEmpty);
+      });
+
+      test('builds the helper once there is a bundle, without adb', () async {
+        products(const ['Debug']);
+        var driver = await session().driver();
+        expect(
+          driver,
+          isA<AxNativeDriver>()
+              .having((d) => d.platform, 'platform', 'macos')
+              .having((d) => d.helper, 'helper', '/helper')
+              .having((d) => d.app, 'app', endsWith('/Debug/app.app')),
+        );
+        expect(asked, ['helper']);
+      }, testOn: 'mac-os');
+    });
+
     test('the walk up stops at the bundle, not at the products root', () {
       expect(
         NativeSession.runningBundleUnder('/w/Products', const [
