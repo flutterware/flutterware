@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutterware/plugins.dart';
 import 'package:meta/meta.dart';
 
@@ -86,9 +87,9 @@ class DelegatedServiceCore extends StackServiceCore {
     if (isDisposed || busy != null) return Future.value(reading);
     if (_inFlight case var inFlight?) return inFlight;
     probing = true;
-    var started = DateTime.now();
+    var took = clock.stopwatch()..start();
     var future = _probeOnce(declaration.probe).whenComplete(() {
-      lastCheckFor = DateTime.now().difference(started);
+      lastCheckFor = took.elapsed;
       probing = false;
       _inFlight = null;
       rescheduleIfWatching();

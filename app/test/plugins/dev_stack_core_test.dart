@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:flutterware/src/log_client.dart';
@@ -718,33 +719,58 @@ void main() {
   });
 
   group('watching', () {
-    test('polls only while something is watching', () async {
-      var core = coreWith(
-        DevStack.background(
-          probe: Probe.exitCode(StackRun.command(['check'])),
-          poll: const Duration(milliseconds: 30),
-        ).config,
-      );
-      expect(core.isWatching, isFalse);
+    // On fake time, because the interval depends on how long a check takes: on
+    // a busy machine a real one can push the next poll past any fixed wait.
+    test('polls only while something is watching', () {
+      fakeAsync((async) {
+        var core = coreWith(
+          DevStack.background(
+            probe: Probe.exitCode(StackRun.command(['check'])),
+            poll: const Duration(milliseconds: 30),
+          ).config,
+        );
+        expect(core.isWatching, isFalse);
 
-      core.watch();
-      expect(core.isWatching, isTrue);
-      await Future<void>.delayed(const Duration(milliseconds: 110));
-      var whileWatching = ran.length;
-      expect(whileWatching, greaterThan(1));
+        core.watch();
+        expect(core.isWatching, isTrue);
+        async.elapse(const Duration(milliseconds: 100));
+        expect(ran, hasLength(4), reason: 'at 0, 30, 60 and 90 ms');
 
-      core.unwatch();
-      expect(core.isWatching, isFalse);
-      // unwatch cancels the next poll; a poll the timer started a moment ago
-      // is still on its way to the spawn, where the fake counts it. Let that
-      // one land, then make sure no new one starts.
-      while (core.service.isProbing) {
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-      }
-      var afterUnwatch = ran.length;
-      await Future<void>.delayed(const Duration(milliseconds: 110));
-      expect(ran.length, afterUnwatch);
-      core.dispose();
+        core.unwatch();
+        expect(core.isWatching, isFalse);
+        async.elapse(const Duration(minutes: 1));
+        expect(ran, hasLength(4));
+        core.dispose();
+      });
+    });
+
+    test('a slow check pushes the next poll back', () {
+      fakeAsync((async) {
+        var checks = 0;
+        var core =
+            coreWith(
+              DevStack.background(
+                probe: Probe.exitCode(StackRun.command(['check'])),
+                poll: const Duration(milliseconds: 30),
+              ).config,
+            )..scriptProcess((command, {workingDirectory}) async {
+              checks++;
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+              return ProcessResult(0, 0, '', '');
+            });
+
+        core.watch();
+        // The check ends at 50 ms, and the next waits four times that.
+        async.elapse(const Duration(milliseconds: 249));
+        expect(checks, 1);
+        async.elapse(const Duration(milliseconds: 1));
+        expect(checks, 2);
+
+        core.unwatch();
+        async.elapse(const Duration(minutes: 1));
+        expect(checks, 2);
+        core.dispose();
+      });
     });
 
     test(
