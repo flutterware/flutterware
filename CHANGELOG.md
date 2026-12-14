@@ -1,5 +1,12 @@
 ## Unreleased
 
+- Scenarios and previews: a step that loads something, or opens a form, moves
+  the fake clock by the same amount whether its loads finish together or one
+  after the other. It used to move the clock at least 100 ms for each, so the
+  same step could end later on a busy machine. A scrollbar about to hide was
+  then in the picture on one run and not on the next, and a comparison
+  reported a change.
+
 - Store screenshots: a listing can mix the app's screens with slides that
   show nothing of the app, such as an opening slide, a page of photos or a
   closing slide. `s.slide('Opening', tags: ['store'])` puts one in the
