@@ -26,9 +26,9 @@ import 'settle.dart';
 /// from zero every time a turn actually produces a frame, because a decode
 /// arrives in links and a chain three links long is not three times the guess.
 ///
-/// The one caller that cannot reset it is the unsettled branch of
-/// [landRealWork], where a scheduled frame says nothing — there twelve bounds
-/// the whole chain instead of each link.
+/// The one place that cannot reset it is a tree already asking for frames when
+/// [landRealWork] looks at it, where a scheduled frame says nothing — there
+/// twelve bounds the whole chain instead of each link.
 const realWorkTurns = 12;
 
 /// How long a caller waits for work it has been **told** is in flight.
@@ -95,13 +95,24 @@ const _waitingTurn = Duration(milliseconds: 1);
 /// is. A `FutureBuilder` on a real future announces nothing, so this takes a
 /// turn of the real loop and reads what it did: a frame scheduled on a tree
 /// that was quiet before it can only have been scheduled by work that just
-/// landed. Then it draws that frame with the caller's own policy and looks
-/// again — and gives the next link a full [realWorkTurns] again, because a
-/// decode arrives in links: a read completes, the app builds, the build starts
-/// the next read. `tester.runAsync` flushes the fake microtask queue as it
-/// closes, which is why the continuation has run by the time
-/// `hasScheduledFrame` is read here and has *not* run when it is read from
-/// inside the turn.
+/// landed. Then it draws that frame and looks again — and gives the next link a
+/// full [realWorkTurns] again, because a decode arrives in links: a read
+/// completes, the app builds, the build starts the next read. `tester.runAsync`
+/// flushes the fake microtask queue as it closes, which is why the continuation
+/// has run by the time `hasScheduledFrame` is read here and has *not* run when
+/// it is read from inside the turn.
+///
+/// The clock stands still while it looks. Each frame that landed work asks for
+/// is drawn by a bare `tester.pump()` at the same fake instant, and only once
+/// the turns find nothing more does the caller's policy run, **once**, for
+/// everything that landed. How many turns the work came back on is the host's
+/// business: three replies to three text fields arrive together on one run and
+/// split over two turns on the next. Running the policy for each turn that drew
+/// something moved the clock 100ms for each, so the same step ended at a
+/// different fake time on a loaded machine, and whatever waits on a timer was
+/// photographed on either side of it. Measured on a real suite: a scrollbar
+/// hides 600ms after its last scroll, and a dialog opened over it was captured
+/// with the scrollbar in seven runs out of nine and without it in two.
 ///
 /// Returns what the step should say about itself: `settled` as the caller's
 /// policy left it, and `landed` — false only when [realWorkWait] ran out with a
@@ -176,60 +187,70 @@ Future<({bool settled, bool landed, int? guessed})> landRealWork(
       guessed: null,
     );
   }
-  var guesses = 0;
   int? guessed;
   var messenger = tester.binding.defaultBinaryMessenger;
-  var replied = false;
   while (true) {
-    var guessing = !_announced(assets);
-    if (!guessing) {
-      if (!await budget.land(tester, assets)) {
-        return (settled: true, landed: false, guessed: guessed);
-      }
-    } else {
-      if (guesses >= realWorkTurns) {
-        return (settled: true, landed: true, guessed: guessed);
-      }
-      var unanswered = messenger.pendingMessageCount;
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      replied = messenger.pendingMessageCount < unanswered;
-      guesses++;
-    }
-    // A frame the landing drew itself counts too: it is the same progress,
-    // and the policy below is where the recorder sees it.
-    var drew = budget.takeDrewFrame();
-    var asked = tester.binding.hasScheduledFrame;
-    if (!asked && !drew) continue;
-    // A quiet tree that asked for a frame after a guessed turn: work nobody
-    // announced just landed, and only the turn found it. Not when a landing
-    // drew one: that frame is announced work's, drawn before this turn. And
-    // not when the turn delivered a platform reply: the send was recorded as
-    // it went out, and it is the framework's — a `TextField` asking whether
-    // the clipboard has anything is on every form, and no scenario can hand
-    // it to `RealWork`. Measured on the example suite before this: every one
-    // of its eight guessed steps was a form's clipboard and text-action
-    // queries, and none was the app's.
-    //
-    // Read off the test binding's own count of unanswered sends, which every
-    // test binding keeps — not off a messenger of our own, which only the
-    // runner's binding installs. Counted there, a plain `flutter test` saw no
-    // reply ever land and called every one unannounced work: 393 turns across
-    // a consumer's 129 scenarios and five of brewline's nine, none of them the
-    // app's. A send made and answered inside the one turn leaves the count
-    // where it was, but the framework sends from a pump, never from inside a
-    // turn.
-    if (guessing && asked && !drew && !replied && guesses > (guessed ?? 0)) {
-      guessed = guesses;
-    }
-    // A frame is progress, so the next link starts from a full budget rather
-    // than from whatever this one had left.
-    guesses = 0;
-    // Kept rather than dropped: when the policy does not settle, its landings
-    // are the only ones this link gets. A load started by the frame the loop
-    // just drew — a read that landed, a build that began an import — behind a
-    // spinner is exactly that, and the allowance running out on it is the one
-    // fact the step has to report.
     var landed = true;
+    var drew = false;
+    var turns = 0;
+    while (true) {
+      // Whether a frame asked for below can be read as progress. Once
+      // something that landed has started an animation it cannot: a frame is
+      // always scheduled, so the turns left are spent flat, as they are for a
+      // tree that came in unsettled, and the policy runs the animation out.
+      var quiet = !tester.binding.hasScheduledFrame;
+      var guessing = !_announced(assets);
+      if ((guessing || !quiet) && turns++ >= realWorkTurns) break;
+      var replied = false;
+      if (!guessing) {
+        landed = await budget.land(tester, assets);
+      } else {
+        var unanswered = messenger.pendingMessageCount;
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        replied = messenger.pendingMessageCount < unanswered;
+      }
+      // A frame the landing drew itself counts too: it is the same progress,
+      // and the policy below is where the recorder sees it.
+      var landingDrew = budget.takeDrewFrame();
+      var asked = tester.binding.hasScheduledFrame;
+      if (asked) {
+        beforePump?.call();
+        await tester.pump();
+      }
+      if (asked || landingDrew) drew = true;
+      if (!landed) break;
+      if (!quiet || !(asked || landingDrew)) continue;
+      // A quiet tree that asked for a frame after a guessed turn: work nobody
+      // announced just landed, and only the turn found it. Not when a landing
+      // drew one: that frame is announced work's, drawn before this turn. And
+      // not when the turn delivered a platform reply: the send was recorded as
+      // it went out, and it is the framework's — a `TextField` asking whether
+      // the clipboard has anything is on every form, and no scenario can hand
+      // it to `RealWork`. Measured on the example suite before this: every one
+      // of its eight guessed steps was a form's clipboard and text-action
+      // queries, and none was the app's.
+      //
+      // Read off the test binding's own count of unanswered sends, which every
+      // test binding keeps — not off a messenger of our own, which only the
+      // runner's binding installs. Counted there, a plain `flutter test` saw no
+      // reply ever land and called every one unannounced work: 393 turns across
+      // a consumer's 129 scenarios and five of brewline's nine, none of them the
+      // app's. A send made and answered inside the one turn leaves the count
+      // where it was, but the framework sends from a pump, never from inside a
+      // turn.
+      if (guessing && !landingDrew && !replied && turns > (guessed ?? 0)) {
+        guessed = turns;
+      }
+      // A frame is progress, so the next link starts from a full budget rather
+      // than from whatever this one had left.
+      turns = 0;
+    }
+    if (!drew) return (settled: true, landed: landed, guessed: guessed);
+    // Kept rather than dropped: when the policy does not settle, its landings
+    // are the only ones this link gets. A load started by a frame drawn here —
+    // a read that landed, a build that began an import — behind a spinner is
+    // exactly that, and the allowance running out on it is the one fact the
+    // step has to report.
     settled = await policy.apply(
       tester,
       record: record,

@@ -141,6 +141,54 @@ void main() {
     expect(result.guessed, isNull);
   });
 
+  // Which turn each read comes back on is the host's business: a loaded machine
+  // spreads over several what an idle one lands together. A step that ended at
+  // a different fake time for it photographed whatever waits on a timer, a
+  // scrollbar's hide or a caret's blink, on either side of that timer.
+  for (var animated in [false, true]) {
+    testWidgets('reads that land over several turns move the clock as far as '
+        'reads that land together${animated ? ', when each starts an '
+                  'animation' : ''}', (tester) async {
+      var messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      Future<Duration> clockMovedBy(List<int> turns) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: _Reads(key: UniqueKey(), turns: turns, animated: animated),
+          ),
+        );
+        const policy = Settle.standard;
+        var settled = await policy.apply(tester);
+        expect(settled, isTrue);
+        expect(find.text('0 read'), findsOneWidget);
+        var before = tester.binding.clock.now();
+        var result = await landRealWork(
+          tester,
+          policy,
+          settled: settled,
+          budget: RealWorkBudget(),
+        );
+        expect(result.settled, isTrue);
+        expect(find.text('${turns.length} read'), findsOneWidget);
+        return tester.binding.clock.now().difference(before);
+      }
+
+      var together = await clockMovedBy([1, 1, 1]);
+      expect(await clockMovedBy([1, 2, 3]), together);
+      expect(await clockMovedBy([1, 4, 8]), together);
+      expect(
+        together,
+        animated
+            ? greaterThanOrEqualTo(_Reads.fade)
+            : const Duration(milliseconds: 100),
+      );
+    });
+  }
+
   test('the notice names each step and its turn', () {
     expect(guessedLandingNotice('Checkout', const {}), isNull);
 
@@ -233,5 +281,53 @@ class _ChainedLoadState extends State<_ChainedLoad> {
         : _loading
         ? const CircularProgressIndicator()
         : const Text('Waiting'),
+  );
+}
+
+/// One untracked read for each of [turns], landing on that turn of the real
+/// loop and, when [animated], starting a [fade] as it does.
+class _Reads extends StatefulWidget {
+  const _Reads({super.key, required this.turns, required this.animated});
+
+  static const fade = Duration(milliseconds: 300);
+
+  final List<int> turns;
+  final bool animated;
+
+  @override
+  State<_Reads> createState() => _ReadsState();
+}
+
+class _ReadsState extends State<_Reads> {
+  var _read = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    for (var turn in widget.turns) {
+      var done = Completer<void>();
+      Zone.root.run(() async {
+        for (var i = 0; i < turn; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        done.complete();
+      });
+      done.future.then((_) {
+        if (mounted) setState(() => _read++);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text('$_read read'),
+      for (var i = 0; i < widget.turns.length; i++)
+        AnimatedOpacity(
+          opacity: i < _read ? 1 : 0,
+          duration: widget.animated ? _Reads.fade : Duration.zero,
+          child: const SizedBox.square(dimension: 10),
+        ),
+    ],
   );
 }
