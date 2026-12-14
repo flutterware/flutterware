@@ -64,7 +64,7 @@ dependencies:
   # `tool/upgrade.dart` moves it with the pin. A hook and the runner negotiate
   # a protocol version, so the runner the SDK's own consumers were resolved
   # against is the one that speaks to them.
-  hooks_runner: 1.6.4
+  hooks_runner: 2.0.0
   # The generator's own parser, so the splash panel reads `web/index.html` back
   # the way `flutter_native_splash` wrote it.
   html:
