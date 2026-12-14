@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutterware/plugins.dart';
 import 'package:path/path.dart' as p;
 
@@ -298,9 +299,9 @@ class OwnedServiceCore extends StackServiceCore {
     if (isDisposed || busy != null) return Future.value(reading);
     if (_inFlight case var inFlight?) return inFlight;
     probing = true;
-    var started = DateTime.now();
+    var took = clock.stopwatch()..start();
     var future = _look().whenComplete(() {
-      lastCheckFor = DateTime.now().difference(started);
+      lastCheckFor = took.elapsed;
       probing = false;
       _inFlight = null;
       rescheduleIfWatching();
