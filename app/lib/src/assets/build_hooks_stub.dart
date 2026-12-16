@@ -32,7 +32,7 @@ class BuildHooks {
       throw UnsupportedError('Build hooks cannot run in a browser.');
 }
 
-/// The shape of `package:hooks_runner`'s `KernelAsset`, as far as the asset
+/// The shape of `kernel_assets.dart`'s `KernelAsset`, as far as the asset
 /// bundle reads it.
 class KernelAsset {
   const KernelAsset({
@@ -42,7 +42,7 @@ class KernelAsset {
   });
 
   final String id;
-  final Object target;
+  final String target;
   final KernelAssetPath path;
 }
 
