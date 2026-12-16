@@ -7,7 +7,6 @@ import 'package:code_assets/code_assets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutterware_app/src/assets/build_hooks.dart';
 import 'package:flutterware_app/src/utils/flutter_sdk.dart';
-import 'package:hooks_runner/hooks_runner.dart' show KernelAssets, Target;
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -63,7 +62,7 @@ void main() {
     // can: the tester is a host binary, and an entry under any other target
     // would never be read.
     for (var asset in result.nativeAssets) {
-      expect('${asset.target}', '${Target.current}');
+      expect(asset.target, hostTarget);
     }
     // No timing bound, deliberately: a hook that compiles native code now
     // genuinely compiles, once per checkout per resolution, and the first run
@@ -135,8 +134,7 @@ void main() {
     ]).toNativeAssetsFile();
 
     var byId =
-        ((jsonDecode(manifest) as Map)['native-assets']
-                as Map)['${Target.current}']
+        ((jsonDecode(manifest) as Map)['native-assets'] as Map)[hostTarget]
             as Map;
     // A bundled library is an absolute host path — still the hook's own
     // output at this layer; `AssetBundleBuilder` is what copies it into the

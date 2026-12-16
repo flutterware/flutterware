@@ -9,8 +9,7 @@ import 'package:flutterware_app/src/previews/asset_transformer.dart';
 import 'package:flutterware_app/src/previews/project_shaders.dart';
 import 'package:flutterware_app/src/embedder/flutter_cache.dart';
 import 'package:flutterware_app/src/utils/run_dir.dart';
-import 'package:hooks_runner/hooks_runner.dart'
-    show KernelAsset, KernelAssetAbsolutePath, Target;
+import 'package:flutterware_app/src/assets/kernel_assets.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -746,7 +745,7 @@ flutter:
 
     KernelAsset asset() => KernelAsset(
       id: 'package:native/native.dart',
-      target: Target.current,
+      target: hostTarget,
       path: KernelAssetAbsolutePath(lib.absolute.uri),
     );
 
@@ -757,7 +756,7 @@ flutter:
       var manifest = jsonDecode(
         File(p.join(output(), 'NativeAssetsManifest.json')).readAsStringSync(),
       ) as Map;
-      return ((manifest['native-assets'] as Map)['${Target.current}']
+      return ((manifest['native-assets'] as Map)[hostTarget]
           as Map?)?['package:native/native.dart'];
     }
 
@@ -822,7 +821,7 @@ flutter:
         var manifest = jsonDecode(
           File(p.join(directory(), 'native_assets.json')).readAsStringSync(),
         ) as Map;
-        return ((manifest['native-assets'] as Map)['${Target.current}']
+        return ((manifest['native-assets'] as Map)[hostTarget]
             as Map?)?['package:native/native.dart'];
       }
 

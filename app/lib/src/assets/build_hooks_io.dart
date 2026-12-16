@@ -7,13 +7,14 @@ import 'package:code_assets/code_assets.dart';
 import 'package:crypto/crypto.dart';
 import 'package:file/local.dart';
 import 'package:hooks_runner/hooks_runner.dart';
-
-export 'package:hooks_runner/hooks_runner.dart'
-    show KernelAsset, KernelAssetAbsolutePath, KernelAssets;
 import 'package:logging/logging.dart' as logging;
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as p;
+
+import 'kernel_assets.dart';
+
+export 'kernel_assets.dart';
 
 final _log = logging.Logger('flutterware.buildHooks');
 
@@ -414,14 +415,14 @@ class BuildHooks {
     var linkMode = asset.linkMode;
     var path = switch (linkMode) {
       DynamicLoadingSystem() => KernelAssetSystemPath(linkMode.uri),
-      LookupInProcess() => KernelAssetInProcess(),
-      LookupInExecutable() => KernelAssetInExecutable(),
+      LookupInProcess() => const KernelAssetInProcess(),
+      LookupInExecutable() => const KernelAssetInExecutable(),
       DynamicLoadingBundled() => KernelAssetAbsolutePath(asset.file!),
       _ => throw StateError(
         'Unsupported link mode ${linkMode.runtimeType} in asset ${asset.id}',
       ),
     };
-    return KernelAsset(id: asset.id, target: Target.current, path: path);
+    return KernelAsset(id: asset.id, target: hostTarget, path: path);
   }
 
   /// The name [rootPackageRoot] goes by in the resolution.
