@@ -8,8 +8,7 @@ import 'package:flutterware/src/server/inspector.dart' show reassembleExtension;
 import 'package:flutterware/src/world/protocol.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
-import 'package:pub_semver/pub_semver.dart' show Version;
-import 'package:vm_service/vm_service.dart' hide Version;
+import 'package:vm_service/vm_service.dart';
 import 'package:vm_service/vm_service_io.dart';
 
 import '../utils/run_dir.dart';
@@ -29,7 +28,6 @@ class WorldScriptProcess {
     this._socket,
     this.messages,
     this._serviceInfo,
-    this._compiler,
     this._said,
   ) {
     process.exitCode.then((code) => _exited = code).ignore();
@@ -37,9 +35,6 @@ class WorldScriptProcess {
 
   final Process process;
   final Socket _socket;
-
-  /// What it reloads through, brought back by [reload] when it has gone.
-  final WorldCompiler? _compiler;
 
   /// Its exit code, once it has exited.
   int? _exited;
@@ -59,11 +54,11 @@ class WorldScriptProcess {
   static var _count = 0;
 
   /// Runs [file] in the package at [packageRoot] with [dart] — `dart run`, so
-  /// it resolves and runs its build hooks as any script of that package does,
-  /// through [compiler] — and answers once it has connected. The world opens
-  /// when it is sent [WorldMessage.open]. [onOutput] gets what it prints: its
-  /// server's log, usually. [onProgress] gets what `dart run` is doing before
-  /// the script runs, once: its build hooks, which can take minutes.
+  /// it resolves and runs its build hooks as any script of that package does —
+  /// and answers once it has connected. The world opens when it is sent
+  /// [WorldMessage.open]. [onOutput] gets what it prints: its server's log,
+  /// usually. [onProgress] gets what `dart run` is doing before the script
+  /// runs, once: its build hooks, which can take minutes.
   ///
   /// A script that has not connected after [connectTimeout] is killed, and
   /// the failure says what it was doing: the build hooks, or the last line it
@@ -75,11 +70,15 @@ class WorldScriptProcess {
   /// differ from the last run's, and a world owned by an MCP server that a
   /// desktop app had started spent 50 s rebuilding a native library on every
   /// opening. See [terminalEnvironment].
+  ///
+  /// Never `dart run --resident`, though it starts a large script several
+  /// times faster: since Dart 3.15 the VM cannot hot-reload what the
+  /// resident compiler compiled. The script's VM compiles it, and then
+  /// reloads it.
   static Future<WorldScriptProcess> start({
     required String dart,
     required String packageRoot,
     required String file,
-    WorldCompiler? compiler,
     void Function(String line)? onOutput,
     void Function(String message)? onProgress,
     Duration connectTimeout = const Duration(minutes: 2),
@@ -100,7 +99,6 @@ class WorldScriptProcess {
         dart,
         [
           'run',
-          ...?compiler?.runArguments,
           // A service on loopback, for [reload] alone.
           '--enable-vm-service=0',
           '--no-dds',
@@ -168,15 +166,7 @@ class WorldScriptProcess {
         .transform(const LineSplitter())
         .map(decodeWorldMessage)
         .asBroadcastStream();
-    var script = WorldScriptProcess._(
-      process,
-      socket,
-      messages,
-      serviceInfo,
-      compiler,
-      said,
-    );
-    return script;
+    return WorldScriptProcess._(process, socket, messages, serviceInfo, said);
   }
 
   void send(String type, [Map<String, Object?> fields = const {}]) {
@@ -196,8 +186,7 @@ class WorldScriptProcess {
   /// router and middleware again from the new code.
   ///
   /// Answers how long the code took to reload, and how long the reassemble
-  /// callbacks then took to rebuild on it — and, when its compiler had gone
-  /// and a fresh one was started for it, why ([WorldCompiler.revive]).
+  /// callbacks then took to rebuild on it.
   ///
   /// Throws a [WorldScriptReloadFailed] with the compiler's words when the
   /// source does not compile, and the script runs on as it was; with the
@@ -210,15 +199,12 @@ class WorldScriptProcess {
   /// [busyFor]. A script that exits meanwhile is said to have, with its exit
   /// code and the last thing it said: all a reload is left with otherwise is
   /// a connection refused by a VM that is not there.
-  Future<({Duration code, Duration reassemble, String? compiler})> reload({
+  Future<({Duration code, Duration reassemble})> reload({
     Duration busyFor = const Duration(seconds: 10),
   }) async {
     var watch = Stopwatch()..start();
     try {
-      // First: without its compiler, the VM refuses every reload.
-      var revived = await _compiler?.revive();
-      var took = await _reload(watch, busyFor);
-      return (code: took.code, reassemble: took.reassemble, compiler: revived);
+      return await _reload(watch, busyFor);
     } on Object catch (error) {
       // The source is the source, whatever became of the script since; any
       // other failure may be the VM going, its connection with it.
@@ -260,9 +246,8 @@ class WorldScriptProcess {
             if (notice case {'message': String message}) message,
         ];
         var said = notices.join('\n');
-        // Not every failed report is the source: a script open long enough
-        // was answered `Kernel service was not set up for incremental
-        // compilation`, which only a restart cleared.
+        // Not every failed report is the source: the VM also turns down a
+        // change it cannot make in place, which only a restart takes.
         throw WorldScriptReloadFailed(
           notices.isEmpty ? 'The VM refused the reload.' : said,
           refused: !_compilerError.hasMatch(said),
@@ -365,15 +350,12 @@ class WorldScriptProcess {
   }
 }
 
-/// A reload the world script's source did not survive — a compile error —
-/// with what the compiler said.
 /// Runs [reload] — one `reloadSources` — and again while the VM will not
 /// run it, for up to [busyFor]: already reloading, from a hot reloader of the
 /// project's own inside the script, or its compiler tripping over that
 /// reload's (`Bad state: No element`). A compile error is not that, and is
 /// thrown at once: the compiler says what is wrong where, a line of the
-/// source. Nor is a compiler that is gone — two reloads compiling at once
-/// can take it down — which no wait brings back.
+/// source.
 @visibleForTesting
 Future<T> reloadWhenFree<T>(
   Future<T> Function() reload, {
@@ -388,17 +370,6 @@ Future<T> reloadWhenFree<T>(
       var said = [error.message, ?error.details].join('\n');
       if (_compilerError.hasMatch(said)) {
         throw WorldScriptReloadFailed(error.details ?? error.message);
-      }
-      // Nothing to wait for: the compiler the script reloads through went
-      // down under this reload, and only the next one starts a fresh one.
-      if (_compilerGone.hasMatch(said)) {
-        throw WorldScriptReloadFailed(
-          "The script's compiler stopped during this reload. Two reloads "
-          'compiling at once can stop it, for example when the script runs a '
-          'hot reloader of its own. Reload again, and a new compiler compiles '
-          'it.\n$said',
-          refused: true,
-        );
       }
       if (waited.elapsed < busyFor) {
         await Future<void>.delayed(pause);
@@ -423,11 +394,8 @@ Future<T> reloadWhenFree<T>(
 /// How the compiler names a mistake: `lib/world.dart:17:22: Error: …`.
 final _compilerError = RegExp(r':\d+:\d+: Error: ');
 
-/// What the VM says when the resident compiler it reloads through is gone.
-final _compilerGone = RegExp(
-  r'SocketException: (Connection refused|Connection reset)',
-);
-
+/// A reload that did not go through, with what was said: the compiler's
+/// words, the VM's, or what a reassemble callback threw.
 class WorldScriptReloadFailed implements Exception {
   WorldScriptReloadFailed(
     this.message, {
@@ -574,148 +542,3 @@ String? withoutToolNoise(String line) {
 }
 
 final _toolNoise = RegExp(r'^(Running build hooks\.\.\.)+');
-
-/// Whether a script the resident compiler of Dart [dartVersion] compiled can
-/// be reloaded. Dart 3.15's cannot, for a script in a package with build
-/// hooks: the VM sends the reload to its own kernel service, which refuses it
-/// with "Kernel service was not set up for incremental compilation when
-/// started". On 3.15 a world starts its script with a plain `dart run`, which
-/// opens slower and reloads with its people. An unreadable version is taken
-/// to be one that can.
-bool residentCompilerReloads(String? dartVersion) {
-  if (dartVersion == null) return true;
-  try {
-    var version = Version.parse(dartVersion);
-    return !(version.major == 3 && version.minor == 15);
-  } on FormatException {
-    return true;
-  }
-}
-
-/// The resident compiler a world script is compiled by — `dart run
-/// --resident` — so an opening after the first, and every restart, starts
-/// the script in a fraction of a second rather than compiling it whole: a
-/// script that hosts a large server spends most of an opening there.
-///
-/// One per `OpenWorld`, shut down when it closes: the compiler keeps its
-/// kernels on disk, keyed on the script's path, so the next process's
-/// compiler starts from them — measured on a heavy script, 0.76 s against 6 s
-/// for a plain `dart run` — and nothing is left running after the world.
-///
-/// Not on every Dart: see [residentCompilerReloads].
-class WorldCompiler {
-  WorldCompiler(this.dart)
-    : infoFile = p.join(
-        flutterwareRunDir(),
-        'world-compiler-$pid-${_count++}.info',
-      );
-
-  /// The `dart` it belongs to: a compiler serves the SDK that started it.
-  final String dart;
-
-  /// How `dart` finds this compiler; it starts one if the file names none.
-  final String infoFile;
-
-  static var _count = 0;
-
-  List<String> get runArguments => [
-    '--resident',
-    '--quiet',
-    '--resident-compiler-info-file=$infoFile',
-  ];
-
-  /// Stops the compiler, if one started.
-  Future<void> shutdown() => _shutdown(dart, infoFile);
-
-  /// Starts a fresh compiler at [infoFile] when the one there has gone, and
-  /// says why it had to; null when the one there answers.
-  ///
-  /// A script's VM reloads through whichever compiler the file names, and
-  /// with none there it refuses every reload — `Kernel service was not set
-  /// up for incremental compilation when started` — until something starts
-  /// one at that path. A compiler goes two ways: it stops itself after
-  /// 30 minutes without a request and deletes the file, or it dies — two
-  /// reloads compiling at once can do that — and leaves the file naming a
-  /// port nothing listens on.
-  Future<String?> revive() async {
-    var file = File(infoFile);
-    String why;
-    if (!file.existsSync()) {
-      why =
-          "The script's compiler had stopped, as it does after 30 minutes "
-          'without a reload';
-    } else if (await _answers(file.readAsStringSync())) {
-      return null;
-    } else {
-      why = "The script's compiler had died";
-      try {
-        file.deleteSync();
-      } on FileSystemException {
-        // Gone meanwhile; starting one is all that is left to do.
-      }
-    }
-    var started = await Process.run(dart, [
-      'compilation-server',
-      'start',
-      '--resident-compiler-info-file=$infoFile',
-    ]);
-    return started.exitCode == 0 && file.existsSync()
-        ? '$why; a fresh one compiled this reload'
-        : '$why, and a fresh one did not start: ${started.stderr}'.trim();
-  }
-
-  /// Whether the compiler [info] names takes a connection:
-  /// `address:127.0.0.1 sdkHash:… port:65447`.
-  static Future<bool> _answers(String info) async {
-    var address = RegExp(r'address:(\S+)').firstMatch(info)?[1];
-    var port = int.tryParse(RegExp(r'port:(\d+)').firstMatch(info)?[1] ?? '');
-    if (address == null || port == null) return false;
-    try {
-      var socket = await Socket.connect(
-        address,
-        port,
-        timeout: const Duration(seconds: 1),
-      );
-      socket.destroy();
-      return true;
-    } on SocketException {
-      return false;
-    }
-  }
-
-  /// Stops the compilers of processes that ended without closing their world
-  /// — killed, or crashed. Housekeeping: nothing fails over it.
-  static Future<void> sweep(String dart, {String? directory}) async {
-    try {
-      for (var entity in Directory(
-        directory ?? flutterwareRunDir(),
-      ).listSync()) {
-        var match = _infoName.firstMatch(p.basename(entity.path));
-        if (match == null || isProcessAlive(int.parse(match[1]!))) continue;
-        await _shutdown(dart, entity.path);
-      }
-    } on Object {
-      // A run directory that is not there has nothing to sweep.
-    }
-  }
-
-  static final _infoName = RegExp(r'^world-compiler-(\d+)-\d+\.info$');
-
-  static Future<void> _shutdown(String dart, String infoFile) async {
-    if (!File(infoFile).existsSync()) return;
-    try {
-      await Process.run(dart, [
-        'compilation-server',
-        'shutdown',
-        '--resident-compiler-info-file=$infoFile',
-      ]);
-    } on Object {
-      // Gone already, or never started: the file is all that is left.
-    }
-    try {
-      File(infoFile).deleteSync();
-    } on FileSystemException {
-      // `shutdown` removed it.
-    }
-  }
-}
