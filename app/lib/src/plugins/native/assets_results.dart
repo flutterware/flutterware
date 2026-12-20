@@ -334,3 +334,84 @@ class AssetFinding {
 
   Map<String, Object?> toJson() => _$AssetFindingToJson(this);
 }
+
+/// `generate` — the Dart file and the pubspec lines, per package.
+@JsonSerializable(
+  explicitToJson: true,
+  includeIfNull: false,
+  createFactory: false,
+)
+class AssetGenerateResult implements PluginResult, ReportsFailure {
+  AssetGenerateResult({required this.packages, this.check = false});
+
+  final List<AssetGeneratePackage> packages;
+
+  /// True when the run only compared and wrote nothing.
+  final bool check;
+
+  /// False when [check] found a file that is not up to date, which is what
+  /// makes `fw run assets generate --check=true` exit 1 in CI.
+  @override
+  bool get ok => !check || packages.every((package) => package.changed.isEmpty);
+
+  @override
+  Map<String, Object?> toJson() => _$AssetGenerateResultToJson(this);
+}
+
+@JsonSerializable(
+  explicitToJson: true,
+  includeIfNull: false,
+  createFactory: false,
+)
+class AssetGeneratePackage {
+  AssetGeneratePackage({
+    required this.path,
+    required this.directory,
+    required this.output,
+    required this.flutter,
+    this.changed = const [],
+    this.images = 0,
+    this.vectors = 0,
+    this.paths = 0,
+    this.fontFamilies = const [],
+    this.pubspecLines = const [],
+    this.unshippedFonts = const [],
+  });
+
+  /// The package, as `tool/flutterware.dart` declares it.
+  final String path;
+
+  /// The folder the getters were read from, relative to the package.
+  final String directory;
+
+  /// The Dart file, relative to the worktree.
+  final String output;
+
+  /// A Flutter package. Only those get lines in their pubspec.
+  final bool flutter;
+
+  /// The files this run wrote, or would write with `check`, relative to the
+  /// worktree. Empty when everything was already up to date.
+  final List<String> changed;
+
+  /// Getters that return an `ImageAsset`.
+  final int images;
+
+  /// Getters that return a `VectorAsset`.
+  final int vectors;
+
+  /// Getters that return the path as a `String`.
+  final int paths;
+
+  /// The constants in `FontFamilies`.
+  final List<String> fontFamilies;
+
+  /// The entries between the markers under `flutter: assets:`.
+  final List<String> pubspecLines;
+
+  /// Font files that no `fonts:` entry names. They are not in the app, so
+  /// they get no getter: add them to a family, or delete them.
+  final List<String> unshippedFonts;
+
+  Map<String, Object?> toJson() => _$AssetGeneratePackageToJson(this);
+}

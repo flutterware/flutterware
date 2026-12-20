@@ -267,6 +267,40 @@ Exits 1 when `ok` is false, so a job can gate on this action.
 | `package` | choice | no | — | Which declared package; all of them when omitted |
 | `maxEdge` | integer | no | 2048 | Report a raster longer than this on either side. A phone never draws one that big; something was exported at print size. |
 
+#### `generate` — Generate asset code
+
+Writes one getter per file and per folder under the package directory into its output file, and, for a Flutter package, the folder lines between two marker comments under flutter: assets: in pubspec.yaml. Only packages with an output are written. Run it again after adding, moving or renaming a file.
+
+```sh
+fw run assets generate [--package=…] [--check=…]
+```
+
+Returns `AssetGenerateResult`:
+
+```
+packages: List<AssetGeneratePackage>
+  path: String   # The package, as `tool/flutterware.dart` declares it.
+  directory: String   # The folder the getters were read from, relative to the package.
+  output: String   # The Dart file, relative to the worktree.
+  flutter: bool   # A Flutter package.
+  changed: List<String>   # The files this run wrote, or would write with `check`, relative to the worktree.
+  images: int   # Getters that return an `ImageAsset`.
+  vectors: int   # Getters that return a `VectorAsset`.
+  paths: int   # Getters that return the path as a `String`.
+  fontFamilies: List<String>   # The constants in `FontFamilies`.
+  pubspecLines: List<String>   # The entries between the markers under `flutter: assets:`.
+  unshippedFonts: List<String>   # Font files that no `fonts:` entry names.
+check: bool   # True when the run only compared and wrote nothing.
+ok: bool
+```
+
+Exits 1 when `ok` is false, so a job can gate on this action.
+
+| parameter | kind | required | default | |
+|---|---|---|---|---|
+| `package` | choice | no | — | Which declared package; every package with an output when omitted |
+| `check` | boolean | no | false | Write nothing, and fail when a file is not up to date. For CI. |
+
 
 ### `flutterware.dependencies`
 

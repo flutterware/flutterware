@@ -105,3 +105,27 @@ Map<String, dynamic> _$AssetFindingToJson(AssetFinding instance) =>
       'address': ?instance.address,
       'path': ?instance.path,
     };
+
+Map<String, dynamic> _$AssetGenerateResultToJson(
+  AssetGenerateResult instance,
+) => <String, dynamic>{
+  'packages': instance.packages.map((e) => e.toJson()).toList(),
+  'check': instance.check,
+  'ok': instance.ok,
+};
+
+Map<String, dynamic> _$AssetGeneratePackageToJson(
+  AssetGeneratePackage instance,
+) => <String, dynamic>{
+  'path': instance.path,
+  'directory': instance.directory,
+  'output': instance.output,
+  'flutter': instance.flutter,
+  'changed': instance.changed,
+  'images': instance.images,
+  'vectors': instance.vectors,
+  'paths': instance.paths,
+  'fontFamilies': instance.fontFamilies,
+  'pubspecLines': instance.pubspecLines,
+  'unshippedFonts': instance.unshippedFonts,
+};

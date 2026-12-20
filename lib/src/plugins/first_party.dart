@@ -77,20 +77,84 @@ class Assets extends Plugin {
   final List<AssetsPackage> packages;
 
   @override
-  Map<String, Object?> get config => {
-    'packages': [for (var p in packages) p.toJson()],
-  };
+  Map<String, Object?> get config {
+    for (var package in packages) {
+      if (package.problem case var problem?) {
+        throw StateError('Package "${package.path}": $problem');
+      }
+    }
+    return {
+      'packages': [for (var p in packages) p.toJson()],
+    };
+  }
 }
 
+/// One package for [Assets].
+///
+/// With an [output], `fw run assets generate` writes a Dart file with one
+/// getter per file and per folder under [directory], and keeps the folder
+/// lines under `flutter: assets:` in the pubspec:
+///
+/// ```dart
+/// fw.use(Assets(packages: [.new(app, output: 'lib/src/assets.g.dart')]));
+/// ```
+///
+/// ```dart
+/// Image(image: assets.icons.home)
+/// ```
 class AssetsPackage extends PluginPackage {
-  const AssetsPackage(super.pkg);
+  const AssetsPackage(super.pkg, {this.directory = 'assets', this.output});
 
-  /// Every package. Offered because there is nothing to configure per package
-  /// here — the pubspec is the declaration — so naming them one at a time only
-  /// creates a chance to forget one.
+  /// The folder the getters are read from, relative to the package. Every
+  /// file under it, at any depth, gets one.
+  final String directory;
+
+  /// The Dart file `fw run assets generate` writes, relative to the package:
+  /// `lib/src/assets.g.dart`. Without one, the package is left as it is.
+  final String? output;
+
+  /// Every package, each with the defaults: nothing generated.
   static List<AssetsPackage> each(List<Pkg> packages) => [
     for (var pkg in packages) AssetsPackage(pkg),
   ];
+
+  /// What is wrong with this declaration, or null.
+  String? get problem {
+    if (!_isInside(directory)) {
+      return 'directory: "$directory" must be a folder inside the package, '
+          "such as 'assets'.";
+    }
+    var output = this.output;
+    if (output == null) return null;
+    if (!_isInside(output) || !output.endsWith('.dart')) {
+      return 'output: "$output" must be a .dart file inside the package, '
+          "such as 'lib/src/assets.g.dart'.";
+    }
+    if (output.startsWith('${_trimSlash(directory)}/')) {
+      return 'output: "$output" is inside directory: "$directory", so it '
+          'would get a getter of its own. Write it somewhere else.';
+    }
+    return null;
+  }
+
+  static bool _isInside(String path) {
+    var segments = _trimSlash(path).split(RegExp(r'[/\\]'));
+    return path.isNotEmpty &&
+        !path.startsWith('/') &&
+        !path.contains(':') &&
+        !segments.any((s) => s == '..') &&
+        segments.any((s) => s.isNotEmpty && s != '.');
+  }
+
+  static String _trimSlash(String path) =>
+      path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'directory': directory,
+    'output': ?output,
+  };
 }
 
 /// Previews — your `@Preview`s, rendered in the embedded engine.

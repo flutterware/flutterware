@@ -5,10 +5,13 @@ import 'dart:isolate';
 import 'package:flutterware/plugins.dart';
 import 'package:path/path.dart' as p;
 
+import '../../assets/generate/asset_code.dart';
+import '../../assets/generate/asset_generator.dart';
 import '../../assets/model/asset_catalog.dart';
 import '../../assets/model/asset_facts.dart';
 import '../../assets/model/asset_scan.dart';
 import '../../previews/package_config_locator.dart';
+import '../../session/job.dart';
 import '../../utils/list_files.dart';
 import '../../utils/string/plural.dart';
 import '../plugin_core.dart';
@@ -88,6 +91,22 @@ class AssetsCore extends PluginCore {
     segments: assetSegments(packagePath, assetKey),
     axes: axes,
   );
+
+  /// The folder `generate` reads for [path], relative to the package.
+  String directoryFor(String path) =>
+      _declared(path, 'directory') ?? defaultAssetDirectory;
+
+  /// The Dart file `generate` writes for [path], relative to the package, or
+  /// null when the package has none and is left as it is.
+  String? outputFor(String path) => _declared(path, 'output');
+
+  String? _declared(String path, String key) {
+    for (var config in host.packageConfigs) {
+      if (config['path'] != path) continue;
+      if (config[key] case String value when value.isNotEmpty) return value;
+    }
+    return null;
+  }
 
   /// Scans [path], unless it already has been. Idempotent.
   void track(String path) => _cache.track(path);
@@ -257,6 +276,42 @@ class AssetsCore extends PluginCore {
           description:
               'Report a raster longer than this on either side. A phone never '
               'draws one that big; something was exported at print size.',
+        ),
+      ],
+    ),
+    PluginAction(
+      'generate',
+      'Generate asset code',
+      returns: AssetGenerateResult,
+      description:
+          'Writes one getter per file and per folder under the package '
+          'directory into its output file, and, for a Flutter package, the '
+          'folder lines between two marker comments under flutter: assets: in '
+          'pubspec.yaml. Only packages with an output are written. Run it '
+          'again after adding, moving or renaming a file.',
+      parameters: [
+        ActionParameter(
+          'package',
+          'Package',
+          kind: ActionParameterKind.choice,
+          required: false,
+          description:
+              'Which declared package; every package with an output when '
+              'omitted',
+          options: [
+            for (var path in packages)
+              if (outputFor(path) != null)
+                ActionOption(path, label: path == '.' ? 'root' : path),
+          ],
+        ),
+        const ActionParameter(
+          'check',
+          'Check only',
+          kind: ActionParameterKind.boolean,
+          required: false,
+          defaultValue: 'false',
+          description:
+              'Write nothing, and fail when a file is not up to date. For CI.',
         ),
       ],
     ),
@@ -434,6 +489,7 @@ class AssetsCore extends PluginCore {
     'list' => await _list(arguments),
     'describe' => await _describe(arguments),
     'audit' => await _audit(arguments),
+    'generate' => await _generate(arguments),
     _ => await super.invoke(actionId, arguments: arguments),
   };
 
@@ -752,6 +808,106 @@ class AssetsCore extends PluginCore {
       );
     }
     return findings;
+  }
+
+  /// Writes the getters and the pubspec lines for every package asked for.
+  ///
+  /// Every package is planned before any file is written, so a package the
+  /// generator refuses leaves the others untouched too.
+  Future<AssetGenerateResult> _generate(Map<String, Object?> arguments) async {
+    var requested = arguments['package'];
+    if (requested != null && requested is! String) {
+      throw ArgumentError.value(requested, 'package', 'must be a package path');
+    }
+    var check = arguments['check'] == true || arguments['check'] == 'true';
+
+    List<String> paths;
+    if (requested is String && requested.isNotEmpty) {
+      if (!packages.contains(requested)) {
+        throw ArgumentError.value(
+          requested,
+          'package',
+          'not declared for this plugin. Declared: ${packages.join(', ')}',
+        );
+      }
+      if (outputFor(requested) == null) {
+        throw ActionRefusal(
+          '$requested has no output. Give its AssetsPackage one in '
+          "tool/flutterware.dart: output: 'lib/src/assets.g.dart'.",
+        );
+      }
+      paths = [requested];
+    } else {
+      paths = [
+        for (var path in packages)
+          if (outputFor(path) != null) path,
+      ];
+      if (paths.isEmpty) {
+        throw ActionRefusal(
+          'No package has an output. Give an AssetsPackage one in '
+          "tool/flutterware.dart: output: 'lib/src/assets.g.dart'.",
+        );
+      }
+    }
+
+    var plans = <String, AssetGenerationPlan>{};
+    for (var path in paths) {
+      plans[path] = await _plan(
+        host.workspace.packageFor(path).absolutePath,
+        directoryFor(path),
+        outputFor(path)!,
+      );
+    }
+
+    var result = AssetGenerateResult(
+      check: check,
+      packages: [
+        for (var MapEntry(key: path, value: plan) in plans.entries)
+          _generated(path, plan),
+      ],
+    );
+
+    if (!check) {
+      for (var MapEntry(key: path, value: plan) in plans.entries) {
+        var pubspecChanged = plan.pubspec?.changes ?? false;
+        plan.apply();
+        // The bundle is read from the pubspec, so the scan is out of date.
+        if (pubspecChanged) _cache.invalidate(path);
+      }
+    }
+    return result;
+  }
+
+  /// Off the main isolate: a large folder is a few hundred files to open and
+  /// a long file to format, and the GUI draws on this one.
+  static Future<AssetGenerationPlan> _plan(
+    String packageRoot,
+    String directory,
+    String output,
+  ) => Isolate.run(
+    () => planAssetGeneration(
+      packageRoot: packageRoot,
+      directory: directory,
+      output: output,
+    ),
+  );
+
+  AssetGeneratePackage _generated(String path, AssetGenerationPlan plan) {
+    String relative(String file) => p.relative(file, from: host.worktree.path);
+    var values = plan.values.values;
+    return AssetGeneratePackage(
+      path: path,
+      directory: directoryFor(path),
+      output: relative(plan.dart.path),
+      flutter: plan.flutter,
+      changed: [for (var file in plan.changes) relative(file)],
+      images: values.whereType<ImageValue>().length,
+      vectors: values.whereType<VectorValue>().length,
+      paths: values.whereType<PathValue>().length,
+      fontFamilies: plan.fontFamilies,
+      pubspecLines: plan.lines,
+      unshippedFonts: plan.unshippedFonts,
+    );
   }
 
   /// The `fonts:` entry that named [key], if one did. A font file is an asset
