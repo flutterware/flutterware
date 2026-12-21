@@ -1,5 +1,14 @@
 ## Unreleased
 
+- Assets: `fw run assets generate` writes a getter for every file under a
+  package's `assets/` folder, at any depth, so code says
+  `assets.icons.navbar.home` instead of a path. An image is an `ImageAsset`
+  with its width and height, an SVG a `VectorAsset`, any other file its path,
+  and each family under `fonts:` a constant in `FontFamilies`. For a Flutter
+  package it also writes one line per folder under `flutter: assets:`,
+  between two comments, since Flutter does not include subfolders. Give the
+  package an `output:` to turn it on, and run it with `--check=true` in CI.
+  See [Getters](doc/assets.md#getters).
 - Comparison: a branch that moves Flutter can be compared. The base is
   rendered with the Flutter it pins in `.fvmrc` or `.tool-versions`, taken from
   the folder the running Flutter is installed in, such as `~/fvm/versions`, and
