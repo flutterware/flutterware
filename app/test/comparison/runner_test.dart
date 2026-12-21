@@ -32,7 +32,7 @@ void main() {
   /// A checkout holding [files].
   ///
   /// No SDK is seeded: the runner reads none from a checkout. It keys its cache
-  /// on the SDK the session runs under, and both sides render with that one.
+  /// on the SDK each side renders with, which it is handed.
   String checkout(String name, Map<String, String> files) {
     var dir = Directory(p.join(root.path, name))..createSync(recursive: true);
     files.forEach((relative, content) {
@@ -48,8 +48,10 @@ void main() {
     required String head,
     List<String>? only,
     int jobs = 1,
+    String? baseSdk,
   }) => ComparisonRunner(
     sdk: 'test-sdk',
+    baseSdk: baseSdk,
     headRoot: head,
     baseRoot: base,
     baseSha: 'abc123',
@@ -242,6 +244,38 @@ void main() {
         ComparedState.skipped,
       );
     });
+
+    // A branch that moves Flutter: the base is drawn by the one it pins, and
+    // code both sides share draws differently on the two.
+    test(
+      'a base drawn by another Flutter is rendered, its code unchanged',
+      () async {
+        var files = {'demo/card.dart': 'const card = 1;'};
+        side.declared['*'] = ['demo/card.dart#card'];
+        var base = checkout('base', files);
+        var head = checkout('head', files);
+
+        expect(
+          itemFor(
+            await compare(base: base, head: head),
+            'demo/card.dart#card',
+          ).state,
+          ComparedState.skipped,
+        );
+        var moved = await compare(base: base, head: head, baseSdk: 'old-sdk');
+
+        var item = itemFor(moved, 'demo/card.dart#card');
+        expect(item.state, isNot(ComparedState.skipped));
+        expect(moved.rendered, 2);
+        expect(moved.because, {
+          'the base is drawn by the other Flutter it pins': 1,
+        });
+        // The same code on both sides, filed apart: each picture under the SDK
+        // that drew it.
+        expect(item.shots!.base, isNot(item.shots!.head));
+        expect(cache.has(item.shots!.base), isTrue);
+      },
+    );
 
     test('a touched entry is rendered on both sides', () async {
       side.declared['*'] = ['demo/card.dart#card'];

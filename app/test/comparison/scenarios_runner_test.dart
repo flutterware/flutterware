@@ -46,6 +46,7 @@ void main() {
     required String base,
     required String head,
     String sdk = 'test-sdk',
+    String? baseSdk,
     int jobs = 1,
   }) => ScenariosRunner(
     headRoot: head,
@@ -54,6 +55,7 @@ void main() {
     cache: cache,
     locks: null,
     sdk: sdk,
+    baseSdk: baseSdk,
     jobs: jobs,
   );
 
@@ -71,6 +73,26 @@ void main() {
       expect(plan.total, 1);
       expect(plan.settled.single.state, ComparedState.skipped);
       expect(source.replayed, isEmpty);
+    });
+
+    // A branch that moves Flutter: the base replays on the one it pins.
+    test('one whose base replays on another Flutter runs, its code '
+        'unchanged', () async {
+      source.declared = ['test/shop.dart#Checkout'];
+      var files = {'test/shop.dart': 'const flow = 1;'};
+
+      var plan = await runnerFor(
+        base: checkout('base', files),
+        head: checkout('head', files),
+        baseSdk: 'old-sdk',
+      ).plan();
+
+      expect(plan.toRun, ['test/shop.dart#Checkout']);
+      expect(plan.because, {
+        'the base is drawn by the other Flutter it pins': 1,
+      });
+      var keys = plan.keys['test/shop.dart#Checkout']!;
+      expect(keys.base, isNot(keys.head));
     });
 
     test('a touched scenario is the one that has to run', () async {

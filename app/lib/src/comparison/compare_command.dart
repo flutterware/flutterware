@@ -21,6 +21,7 @@ import 'artifact.dart';
 import 'host_facts.dart';
 import 'base_checkout.dart';
 import 'pages_half.dart';
+import 'resolved_base.dart';
 import 'base_ref.dart';
 import 'pr_report.dart';
 import 'phase_clock.dart';
@@ -28,7 +29,7 @@ import 'previews_side.dart';
 import 'runner.dart';
 import 'scenarios_runner.dart';
 import 'scenarios_side.dart';
-import 'sdk_pins.dart';
+import '../utils/sdk_pins.dart';
 import 'shot_cache.dart';
 import 'skip.dart';
 import 'web_export.dart';
@@ -237,43 +238,40 @@ Future<CompareOutcome> _runComparison({
   }
 
   var sdk = session.workspace.flutterSdk;
+  // Read from the first package compared: a pin lives at the top of a
+  // repository far more often than beside one of its packages, and the walk
+  // up from any of them reaches it.
+  var pinned = relative(
+    [...previewsPackages, ...scenariosPackages, ...pagesPackages].first,
+  );
   onProgress?.call(
     'Comparing against ${base.against} (${abbreviatedSha(base.sha)})…',
   );
   var clock = PhaseClock();
-  var checkout = await clock.time<BaseCheckout>(
-    'checkout',
-    () => BaseCheckout.ensure(
-      repoRoot: top,
-      sha: base.sha,
-      cacheRoot: BaseCheckout.defaultRoot,
-      resolve: (path) async {
-        // SDK links are machine-made and `.gitignore` hides them, so a fresh
-        // checkout has none. The base is given the SDK this session runs under,
-        // which is the only SDK flutterware has: the one the invocation named.
-        //
-        // Nothing makes the base use the one it pinned instead; the verdict
-        // says so when the two differ — see `SdkPin.caveat`.
-        var link = Link(p.join(path, '.fvm', 'flutter_sdk'));
-        if (!link.existsSync()) {
-          Directory(p.dirname(link.path)).createSync(recursive: true);
-          link.createSync(sdk.root);
-        }
-        // The base is the same resolution as the head, but it is a *different
-        // directory*, and pub resolves per directory.
-        onProgress?.call('Resolving the base checkout…');
-        var result = await Process.run(sdk.flutter, [
-          'pub',
-          'get',
-        ], workingDirectory: path);
-        if (result.exitCode != 0) {
-          throw StateError(
-            'pub get failed in the base checkout:\n${result.stderr}',
-          );
-        }
-      },
-    ),
-  );
+  ResolvedBase resolved;
+  try {
+    resolved = await clock.time<ResolvedBase>(
+      'checkout',
+      () => ResolvedBase.ensure(
+        repoRoot: top,
+        sha: base.sha,
+        running: sdk,
+        packagePath: pinned,
+        onResolving: () => onProgress?.call('Resolving the base checkout…'),
+      ),
+    );
+  } on BaseCheckoutError catch (e) {
+    throw CompareException('$e');
+  }
+  var checkout = resolved.checkout;
+  // The base's SDK, where every half takes one, when it is not the head's.
+  var baseSdk = resolved.sdk.isOther ? resolved.sdk.sdk : null;
+  if (baseSdk != null) {
+    onProgress?.call(
+      'The base pins Flutter ${resolved.sdk.pin!.version}, and is rendered '
+      'with it.',
+    );
+  }
 
   var shotCache = ShotCache(p.join(flutterwareDir(), 'shots'));
 
@@ -298,6 +296,7 @@ Future<CompareOutcome> _runComparison({
       baseSha: base.sha,
       cache: shotCache,
       sdk: renderKeyOf(sdk),
+      baseSdk: baseSdk == null ? null : renderKeyOf(baseSdk),
       only: options.entries.isEmpty
           ? null
           : idsNamedIn(packageInWorktree, options.entries),
@@ -305,6 +304,7 @@ Future<CompareOutcome> _runComparison({
       clock: clock.within(packageInWorktree, qualify: qualify),
       side: PreviewsSide(
         flutterSdkRoot: sdk.root,
+        sdkRoots: {checkout.path: ?baseSdk?.root},
         packagePath: relative(packageInWorktree),
         root: core!.rootFor(packageInWorktree),
         previewAnnotations: core.previewAnnotationsFor(packageInWorktree),
@@ -348,6 +348,7 @@ Future<CompareOutcome> _runComparison({
     top: top,
     baseRoot: checkout.path,
     sdk: sdk,
+    baseSdk: baseSdk,
     only: options.entries,
     cache: shotCache,
     qualify: qualify,
@@ -365,6 +366,7 @@ Future<CompareOutcome> _runComparison({
     top: top,
     baseRoot: checkout.path,
     baseSha: base.sha,
+    baseDart: baseSdk?.dart,
     only: options.entries,
     cache: shotCache,
     qualify: qualify,
@@ -374,12 +376,6 @@ Future<CompareOutcome> _runComparison({
   );
   if (pages != null) onPages?.call(pages);
 
-  // Read from the first package compared: a pin lives at the top of a
-  // repository far more often than beside one of its packages, and the walk
-  // up from any of them reaches it.
-  var pinned = relative(
-    [...previewsPackages, ...scenariosPackages, ...pagesPackages].first,
-  );
   // Written once both halves are in. The artifact is the whole verdict, so a
   // file holding only the previews would be a file that answers "did this
   // branch break anything" wrongly.
@@ -394,6 +390,7 @@ Future<CompareOutcome> _runComparison({
         base: SdkPin.of(checkout.path, packagePath: pinned),
         head: SdkPin.of(top, packagePath: pinned),
         running: sdk.version,
+        eachOnItsOwn: baseSdk != null,
       ),
     ),
     narrowed: options.entries.isNotEmpty,
@@ -849,6 +846,7 @@ Future<ScenarioResults?> _compareScenarios({
   required String top,
   required String baseRoot,
   required FlutterSdkPath sdk,
+  required FlutterSdkPath? baseSdk,
   required List<String> only,
   required ShotCache cache,
   required bool qualify,
@@ -872,6 +870,7 @@ Future<ScenarioResults?> _compareScenarios({
         top: top,
         baseRoot: baseRoot,
         sdk: sdk,
+        baseSdk: baseSdk,
         only: idsNamedIn(package, only),
         cache: cache,
         qualify: qualify,
@@ -893,6 +892,7 @@ Future<ScenarioResults> _comparePackageScenarios({
   required String top,
   required String baseRoot,
   required FlutterSdkPath sdk,
+  required FlutterSdkPath? baseSdk,
   required List<String> only,
   required ShotCache cache,
   required bool qualify,
@@ -906,6 +906,7 @@ Future<ScenarioResults> _comparePackageScenarios({
     package: package,
     packagePath: packagePath,
     flutterSdkRoot: sdk.root,
+    sdkRoots: {baseRoot: ?baseSdk?.root},
   );
   var source = LiveScenarioSource(
     side: side,
@@ -930,6 +931,7 @@ Future<ScenarioResults> _comparePackageScenarios({
         source: source,
         cache: cache,
         sdk: renderKeyOf(sdk),
+        baseSdk: baseSdk == null ? null : renderKeyOf(baseSdk),
         pixels: PixelInputs.ofScenarios(
           packagePath: side.packagePath,
           roots: [top, baseRoot],
@@ -985,6 +987,7 @@ Future<ComparisonResult?> _comparePages({
   required String top,
   required String baseRoot,
   required String baseSha,
+  required String? baseDart,
   required List<String> only,
   required ShotCache cache,
   required bool qualify,
@@ -1014,6 +1017,7 @@ Future<ComparisonResult?> _comparePages({
         baseSha: baseSha,
         cache: cache,
         dart: session.workspace.flutterSdk.dart,
+        baseDart: baseDart,
         browser: browser,
         only: only.isEmpty ? null : idsNamedIn(package, only),
         jobs: jobs,

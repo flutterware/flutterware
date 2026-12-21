@@ -9,7 +9,22 @@
   between two comments, since Flutter does not include subfolders. Give the
   package an `output:` to turn it on, and run it with `--check=true` in CI.
   See [Getters](doc/assets.md#getters).
-
+- Comparison: a branch that moves Flutter can be compared. The base is
+  rendered with the Flutter it pins in `.fvmrc` or `.tool-versions`, taken from
+  the folder the running Flutter is installed in, such as `~/fvm/versions`, and
+  every screen is rendered on both sides. Its `pub get` used to run on the
+  branch's Flutter, which a pubspec that requires the base's refuses, and
+  `fw compare` crashed. When the base's version is not installed there and the
+  base doesn't resolve without it, `fw compare` stops with a message naming
+  both versions and the command that installs the missing one. See
+  [A branch that moves Flutter](doc/comparison.md#a-branch-that-moves-flutter).
+- MCP: a worktree that pins another Flutter than the checkout the server was
+  started in runs on the one it pins, taken from the same folder. An app
+  launched there, and its `tool/flutterware.dart`, used to be built with the
+  server's Flutter, which failed in `pub get` or in the compiler. When that
+  version is not installed, the reply starts with a line that says what to
+  install where. `flutterware_status` says which Flutter it answered with, in
+  `flutter`.
 - Scenarios and previews: a step that loads something, or opens a form, moves
   the fake clock by the same amount whether its loads finish together or one
   after the other. It used to move the clock at least 100 ms for each, so the

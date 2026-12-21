@@ -121,6 +121,9 @@ class FlutterSdkPath {
   /// answering that question on their behalf, and every one of those answers
   /// can disagree with the interpreter that is actually running.
   ///
+  /// That is the SDK for the checkout the invocation was started in. Another
+  /// checkout that pins another Flutter runs on that one — see `CheckoutSdk`.
+  ///
   /// Two spellings of the one signal:
   ///
   /// 1. [dartExecutableEnvironmentKey], recorded by the launcher when it spawns

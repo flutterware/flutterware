@@ -101,11 +101,17 @@ class BaseCheckout {
   /// A [resolve] that throws leaves nothing behind: the checkout is removed,
   /// so the next attempt starts clean rather than finding a directory that
   /// exists but has no `.dart_tool` in it.
+  ///
+  /// [outdated] is asked of a checkout that is already there, under the same
+  /// lock, and [resolve] runs again on it when it answers true: a base
+  /// resolved with one SDK and now asked for with another has a package
+  /// config naming the first one's `flutter` package.
   static Future<BaseCheckout> ensure({
     required String repoRoot,
     required String sha,
     required String cacheRoot,
     Future<void> Function(String checkout)? resolve,
+    bool Function(String checkout)? outdated,
   }) async {
     var path = p.join(cacheRoot, sha);
     Directory(cacheRoot).createSync(recursive: true);
@@ -145,6 +151,7 @@ class BaseCheckout {
           sha: sha,
           path: path,
           resolve: resolve,
+          outdated: outdated,
         );
       } finally {
         // Closing releases the lock.
@@ -218,10 +225,19 @@ class BaseCheckout {
     required String sha,
     required String path,
     required Future<void> Function(String checkout)? resolve,
+    required bool Function(String checkout)? outdated,
   }) async {
     // Checked under the lock: the common case after losing the race is that
     // the winner just wrote it.
     var marker = File(p.join(path, _marker));
+    if (marker.existsSync() && (outdated?.call(path) ?? false)) {
+      try {
+        await resolve?.call(path);
+      } catch (_) {
+        await _remove(repoRoot: repoRoot, path: path);
+        rethrow;
+      }
+    }
     if (marker.existsSync()) {
       // Touched on the way past, which is what makes [sweep] an LRU rather
       // than a first-in-first-out — the same move `ShotCache.read` makes, and
@@ -387,10 +403,16 @@ class BaseCheckout {
 }
 
 class BaseCheckoutError implements Exception {
-  BaseCheckoutError(this.message);
+  BaseCheckoutError(this.message, {this.details});
 
   final String message;
 
+  /// What the tool that failed printed, shown after [message].
+  final String? details;
+
   @override
-  String toString() => message;
+  String toString() => switch (details) {
+    var details? when details.isNotEmpty => '$message\n\n$details',
+    _ => message,
+  };
 }
