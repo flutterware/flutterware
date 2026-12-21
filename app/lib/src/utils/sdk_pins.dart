@@ -6,13 +6,11 @@ import 'package:path/path.dart' as p;
 /// Which Flutter a checkout says it wants, as the file a version manager
 /// keeps it in says it.
 ///
-/// **Read to say something, never to choose anything.** Both sides of a
-/// comparison are rendered with the SDK the invocation named — flutterware
-/// does not discover SDKs, and nothing here changes that. What a pin *can* do
-/// is tell a reader that the two commits wanted different ones, which turns
-/// every pixel of an SDK bump from "the branch changed all of this" into a
-/// sentence explaining why. Without it every consumer comparing across a bump
-/// wrote the same guard of their own.
+/// Read for two things. A checkout the invocation named no SDK for runs on
+/// the one it pins — see `CheckoutSdk`. And a comparison whose two sides pin
+/// different ones says so, which turns every pixel of an SDK bump from "the
+/// branch changed all of this" into a sentence explaining why — see
+/// [caveat].
 class SdkPin {
   const SdkPin({required this.version, required this.file});
 
@@ -85,12 +83,14 @@ class SdkPin {
   /// versions, or null when they do not — or when either says nothing, since
   /// a missing pin is not a different one.
   ///
-  /// [running] is the version both sides were rendered with, when the SDK
-  /// records it.
+  /// [running] is the version the head was rendered with, when the SDK
+  /// records it. [eachOnItsOwn] says the base was rendered with the one it
+  /// pins, installed beside the running one, rather than with [running].
   static String? caveat({
     required SdkPin? base,
     required SdkPin? head,
     String? running,
+    bool eachOnItsOwn = false,
   }) {
     if (base == null || head == null || base.version == head.version) {
       return null;
@@ -100,12 +100,17 @@ class SdkPin {
     var files = base.file == head.file
         ? head.file
         : '${base.file} and ${head.file}';
+    var pins =
+        'The base pins Flutter ${base.version} and this branch '
+        '${head.version} ($files)';
+    if (eachOnItsOwn) {
+      return '$pins, and each side was rendered with its own: pixel '
+          "differences may be the SDK's rather than the branch's.";
+    }
     var ranOn = running == null
         ? 'the SDK this comparison was started with'
         : 'Flutter $running';
-    return 'The base pins Flutter ${base.version} and this branch '
-        '${head.version} ($files), but both sides were rendered with '
-        "$ranOn: pixel differences may be the SDK's rather than the "
-        "branch's.";
+    return '$pins, but both sides were rendered with $ranOn: pixel '
+        "differences may be the SDK's rather than the branch's.";
   }
 }

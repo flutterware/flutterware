@@ -122,6 +122,7 @@ class PagesRunner {
     required this.baseSha,
     required this.cache,
     required this.dart,
+    this.baseDart,
     required this.browser,
     this.packageConfig,
     this.only,
@@ -140,6 +141,10 @@ class PagesRunner {
 
   /// The dart a [ScriptRun] is run with.
   final String dart;
+
+  /// The dart the base's [ScriptRun] is run with, when it is not [dart]: a
+  /// base that pins another Flutter — see `ResolvedBase`.
+  final String? baseDart;
   final PageBrowserLease browser;
 
   /// Relative path of the package config inside each checkout.
@@ -277,7 +282,10 @@ class PagesRunner {
     }
     var watch = Stopwatch()..start();
     try {
-      var argv = await pagesArgv(spec.serve, dart: dart);
+      var argv = await pagesArgv(
+        spec.serve,
+        dart: side == 'base' ? baseDart ?? dart : dart,
+      );
       var server = await PagesServer.start(
         argv: argv,
         workingDirectory: directory,

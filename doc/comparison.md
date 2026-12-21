@@ -77,6 +77,27 @@ the heading, and its row says what did change, such as `same picture · events`.
 The table's change column gives how much of the frame moved, the step to open
 and how many other steps changed, or the change in words. When nothing looks different there is no `mosaic.png`.
 
+## A branch that moves Flutter
+
+Each side is rendered with the Flutter it pins, in `.fvmrc` or
+`.tool-versions`. When the base pins another version than the one `fw compare`
+runs on, the base is rendered with that version, taken from the folder the
+running Flutter is installed in: fvm, asdf and mise keep each version in a
+folder named for it, such as `~/fvm/versions/3.52.0-0.1.pre`. Every screen is
+then rendered on both sides, and the report says that the two sides pin
+different versions.
+
+If the base's version is not installed there, `fw compare` tries the base with
+the Flutter it runs on. When the base doesn't resolve with it, `fw compare`
+stops and names both versions and what to install where:
+
+```shell
+fvm install 3.52.0-0.1.pre
+```
+
+A CI job that installs Flutter itself installs the base's version beside it,
+in a folder named for the version.
+
 ## In CI
 
 `fw compare` exits 1 only when a side produced no answer at all, for example

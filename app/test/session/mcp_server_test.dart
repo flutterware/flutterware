@@ -13,6 +13,7 @@ import 'package:flutterware_app/src/plugins/plugin_core.dart';
 import 'package:flutterware_app/src/session/cli.dart';
 import 'package:flutterware_app/src/session/mcp_server.dart';
 import 'package:flutterware_app/src/shell/repo_layout.dart';
+import 'package:flutterware_app/src/utils/flutter_sdk.dart';
 import 'package:flutterware_app/src/utils/run_dir.dart';
 import 'package:path/path.dart' as p;
 import 'package:stream_channel/stream_channel.dart';
@@ -893,6 +894,7 @@ void main() {
     Future<ServerConnection> connect(
       MCPClient client, {
       required String startedIn,
+      FlutterSdkPath? flutterSdk,
     }) async {
       var toServer = StreamController<String>();
       var toClient = StreamController<String>();
@@ -900,6 +902,7 @@ void main() {
         StreamChannel<String>(toServer.stream, toClient.sink),
         workingDirectory: Directory(startedIn),
         registry: PluginCoreRegistry(),
+        flutterSdk: flutterSdk,
       );
       var connection = client.connectServer(
         StreamChannel<String>(toClient.stream, toServer.sink),
@@ -1031,6 +1034,108 @@ void main() {
         ),
         reason: 'a reply about another checkout says so where it is read',
       );
+    });
+
+    // Measured: a server started in the main checkout, a session in a
+    // worktree whose branch moves Flutter. Launching its app ran pub on the
+    // main checkout's Flutter, which the worktree's pubspec refuses.
+    group('a worktree that pins another Flutter', () {
+      late String versions;
+
+      setUp(() {
+        var base = Directory.systemTemp.createTempSync('fw_versions');
+        addTearDown(() => base.deleteSync(recursive: true));
+        versions = p.join(base.resolveSymbolicLinksSync(), 'versions');
+      });
+
+      /// A Flutter installed as fvm installs one, beside the others.
+      FlutterSdkPath install(String version) {
+        var at = p.join(versions, version);
+        for (var name in ['flutter', 'dart']) {
+          File(p.join(at, 'bin', name)).createSync(recursive: true);
+        }
+        File(p.join(at, 'bin', 'cache', 'flutter.version.json'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(jsonEncode({'frameworkVersion': version}));
+        return FlutterSdkPath(at);
+      }
+
+      ({String main, String linked}) pinned() {
+        var repo = repository();
+        File(p.join(repo.main, '.fvmrc'))
+            .writeAsStringSync('{"flutter": "1.0.0"}');
+        File(p.join(repo.linked, '.fvmrc'))
+            .writeAsStringSync('{"flutter": "2.0.0"}');
+        return repo;
+      }
+
+      List<String> texts(CallToolResult result) => [
+        for (var content in result.content)
+          if (content.isText) (content as TextContent).text,
+      ];
+
+      test('runs on it, installed beside the one the server runs on', () async {
+        var repo = pinned();
+        var running = install('1.0.0');
+        install('2.0.0');
+        var client = _RootsClient()..addRoot(rootAt(repo.linked));
+        var connection = await connect(
+          client,
+          startedIn: repo.main,
+          flutterSdk: running,
+        );
+
+        var result = await connection.callTool(
+          CallToolRequest(name: 'flutterware_status'),
+        );
+
+        expect(_decode(result)['root'], repo.linked);
+        expect(_decode(result)['flutter'], '2.0.0');
+        expect(texts(result).join('\n'), isNot(contains('pins Flutter')));
+      });
+
+      test('the main checkout stays on the one the server runs on', () async {
+        var repo = pinned();
+        var running = install('1.0.0');
+        install('2.0.0');
+        var client = _RootsClient()..addRoot(rootAt(repo.main));
+        var connection = await connect(
+          client,
+          startedIn: repo.main,
+          flutterSdk: running,
+        );
+
+        var result = await connection.callTool(
+          CallToolRequest(name: 'flutterware_status'),
+        );
+
+        expect(_decode(result)['flutter'], '1.0.0');
+      });
+
+      test('not installed, runs on the one the server runs on, and says what '
+          'to install where', () async {
+        var repo = pinned();
+        var running = install('1.0.0');
+        var client = _RootsClient()..addRoot(rootAt(repo.linked));
+        var connection = await connect(
+          client,
+          startedIn: repo.main,
+          flutterSdk: running,
+        );
+
+        var result = await connection.callTool(
+          CallToolRequest(name: 'flutterware_status'),
+        );
+
+        expect(_decode(result)['flutter'], '1.0.0');
+        expect(
+          texts(result).first,
+          'This checkout pins Flutter 2.0.0 in .fvmrc, and flutterware runs '
+          'on Flutter 1.0.0, with no Flutter 2.0.0 installed beside it in '
+          '$versions. This answer ran on Flutter 1.0.0. Install Flutter '
+          '2.0.0 there (`fvm install 2.0.0`), and the next call runs on it.',
+        );
+      });
     });
 
     test('a client that does not answer is waited on once', () async {
