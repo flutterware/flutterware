@@ -1,11 +1,11 @@
 import 'dart:io';
 
-import 'package:flutterware_app/src/comparison/sdk_pins.dart';
+import 'package:flutterware_app/src/utils/sdk_pins.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-/// Which Flutter each side of a comparison asked for — read to say something
-/// when the two differ, and never to choose an SDK.
+/// Which Flutter a checkout asked for, and what a comparison says when its
+/// two sides asked for different ones.
 void main() {
   late Directory root;
 
@@ -82,6 +82,22 @@ void main() {
       expect(caveat, contains('this branch 3.48.0'));
       expect(caveat, contains('(.fvmrc)'));
       expect(caveat, contains('rendered with Flutter 3.48.0'));
+    });
+
+    test('says each side was rendered with its own, when it was', () {
+      var caveat = SdkPin.caveat(
+        base: const SdkPin(version: '3.47.0', file: '.fvmrc'),
+        head: const SdkPin(version: '3.48.0', file: '.fvmrc'),
+        running: '3.48.0',
+        eachOnItsOwn: true,
+      );
+
+      expect(
+        caveat,
+        'The base pins Flutter 3.47.0 and this branch 3.48.0 (.fvmrc), and '
+        'each side was rendered with its own: pixel differences may be the '
+        "SDK's rather than the branch's.",
+      );
     });
 
     test('is silent when the two agree', () {

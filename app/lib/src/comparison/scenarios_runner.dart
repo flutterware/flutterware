@@ -247,6 +247,7 @@ class ScenariosRunner {
     required this.cache,
     required this.locks,
     required this.sdk,
+    this.baseSdk,
     this.pixels,
     this.only,
     this.onScenario,
@@ -269,9 +270,13 @@ class ScenariosRunner {
   final ScenarioSource source;
   final ShotCache cache;
 
-  /// The SDK both sides replay under — `ComparisonRunner.sdk`, and for the
+  /// The SDK the head replays under — `ComparisonRunner.sdk`, and for the
   /// same reason: it is in every replay's key.
   final String sdk;
+
+  /// The SDK the base replays under, when it is not [sdk] —
+  /// `ComparisonRunner.baseSdk`.
+  final String? baseSdk;
 
   late final _store = ReplayStore(cache);
 
@@ -309,7 +314,7 @@ class ScenariosRunner {
       root: root,
       digests: digests,
     ).merge(pixels?.inRoot(root)).merge(lock?.inRoot(root)).fingerprint,
-    sdk: sdk,
+    sdk: root == baseRoot ? baseSdk ?? sdk : sdk,
     extra: source.settings,
   );
 
@@ -503,15 +508,17 @@ class ScenariosRunner {
         );
         continue;
       }
-      var decision = SkipDecision.of(
-        entryId: id,
-        memo: cache.memo,
-        baseRoot: baseRoot,
-        headRoot: headRoot,
-        pixels: pixels,
-        digests: digests,
-        lock: lock,
-      );
+      var decision = (baseSdk ?? sdk) != sdk
+          ? SkipDecision.otherSdk
+          : SkipDecision.of(
+              entryId: id,
+              memo: cache.memo,
+              baseRoot: baseRoot,
+              headRoot: headRoot,
+              pixels: pixels,
+              digests: digests,
+              lock: lock,
+            );
       if (decision.skip) {
         settled.add(
           ScenarioComparison.notRun(scenario: id, state: ComparedState.skipped),
