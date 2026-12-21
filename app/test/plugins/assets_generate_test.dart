@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
@@ -274,6 +275,41 @@ flutter:
         expect(added.ok, isFalse);
       },
     );
+
+    test('reads the size of an SVG that is not UTF-8', () async {
+      // `flutter_svg` draws this one: the byte it cannot decode is in a
+      // comment.
+      write(
+        'assets/latin.svg',
+        latin1.encode(
+          '<?xml version="1.0" encoding="iso-8859-1"?>\n'
+          '<!-- caf\u00e9 -->\n'
+          '<svg width="12" height="8"></svg>',
+        ),
+      );
+      await generate();
+      expect(
+        read('lib/src/assets.g.dart'),
+        contains(
+          'VectorAsset get latin =>\n'
+          "      const VectorAsset('assets/latin.svg', width: 12, height: 8);",
+        ),
+      );
+    });
+
+    test('returns the path of an SVG written in UTF-16', () async {
+      const svg = '<svg width="12" height="8"></svg>';
+      write('assets/wide.svg', [
+        0xFF,
+        0xFE,
+        for (var unit in svg.codeUnits) ...[unit & 0xFF, unit >> 8],
+      ]);
+      await generate();
+      expect(
+        read('lib/src/assets.g.dart'),
+        contains("String get wide => 'assets/wide.svg';"),
+      );
+    });
 
     test('leaves a folder declared by hand to its own line', () async {
       writeText(

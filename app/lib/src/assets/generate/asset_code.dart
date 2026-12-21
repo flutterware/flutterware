@@ -12,6 +12,7 @@
 /// that reads it does not.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dart_style/dart_style.dart';
@@ -58,7 +59,13 @@ AssetValue valueOf(AssetSourceFile file) {
       return ImageValue(facts.width, facts.height);
     }
   } else if (kind == AssetKind.vector) {
-    if (readSvgSize(File(file.path).readAsStringSync()) case var size?) {
+    // Decoded as `flutter_svg` does it: a stray Latin-1 byte does not stop the
+    // app from drawing the file, so it must not stop this either.
+    var source = utf8.decode(
+      File(file.path).readAsBytesSync(),
+      allowMalformed: true,
+    );
+    if (readSvgSize(source) case var size?) {
       return VectorValue(size.width, size.height);
     }
   }
