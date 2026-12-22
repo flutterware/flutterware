@@ -612,6 +612,64 @@ void main() {
     expect(deltas.single.kind, TreeDeltaKind.changed);
   });
 
+  group('a box computed twice', () {
+    List<String> between(double base, double head) {
+      InspectNode box(double value) => InspectNode(
+        id: '',
+        type: 'Card',
+        createdByLocalProject: true,
+        layout: InspectLayout(
+          x: value,
+          y: value,
+          width: value,
+          height: value,
+          constraints: InspectConstraints(
+            minWidth: value,
+            maxWidth: value,
+            minHeight: 0,
+            maxHeight: double.infinity,
+          ),
+        ),
+      );
+      return [
+        for (var delta in TreeDiff.of(box(base), box(head)).deltas)
+          '${delta.property} ${delta.base} → ${delta.head}',
+      ];
+    }
+
+    // A size computed during a route's transition is rounded differently at
+    // each frame.
+    for (var (base, head, where) in [
+      (34.24805449014656, 34.24805449014653, 'between two tenths'),
+      (100.0, 99.99999999999999, 'at a whole number'),
+      (34.25, 34.24999999999999, 'where the printed tenth turns over'),
+      (0.0, -1e-14, 'at zero'),
+    ]) {
+      test('is the same box when only rounding differs, $where', () {
+        expect(between(base, head), isEmpty);
+        expect(between(head, base), isEmpty);
+      });
+    }
+
+    for (var (base, head, from, to) in [
+      (34.2, 34.3, '34.2', '34.3'),
+      (34.24, 34.26, '34.2', '34.3'),
+      (34.0, 34.04, '34', '34.0'),
+    ]) {
+      test('is another box from $base to $head', () {
+        expect(between(base, head), [
+          'offset $from,$from → $to,$to',
+          'size $from×$from → $to×$to',
+          'constraints w $from..$from, h 0..∞ → w $to..$to, h 0..∞',
+        ]);
+      });
+    }
+
+    test('prints a length too large to have decimals', () {
+      expect(between(double.maxFinite, 10), hasLength(3));
+    });
+  });
+
   test('a whole tree appearing or disappearing is one delta', () {
     expect(
       TreeDiff.of(null, node('Card')).deltas.single.kind,

@@ -230,6 +230,9 @@ class TreeDiff {
   }
 
   /// The two boxes at [here], and whether the size changed.
+  ///
+  /// Compared as they are printed, so a line is reported exactly when its two
+  /// sides read differently.
   static bool _compareBoxes(
     InspectNode base,
     InspectNode head,
@@ -240,7 +243,7 @@ class TreeDiff {
     var resized = false;
     var (a, b) = (base.layout, head.layout);
     if (a != null && b != null) {
-      if (a.width != b.width || a.height != b.height) {
+      if (_size(a) != _size(b)) {
         resized = true;
         deltas.add(
           TreeDelta(
@@ -252,7 +255,7 @@ class TreeDiff {
           ),
         );
       }
-      if (a.x != b.x || a.y != b.y) {
+      if (_offset(a) != _offset(b)) {
         // A node that moved because something above it grew did not itself
         // change, and reporting it as one buries the node that did under
         // everything below it on the screen.
@@ -628,11 +631,17 @@ class TreeDiff {
         'h ${_number(c.minHeight)}..${_number(c.maxHeight)}';
   }
 
+  /// Whole pixels without the `.0`, anything else to a tenth.
+  ///
+  /// Floating-point error is dropped first: a size computed during a route's
+  /// transition can come out as 100 on one frame and 99.99999999999999 on the
+  /// next, which would print as `100` and `100.0`.
   static String _number(double value) {
     if (!value.isFinite) return '∞';
-    return value == value.roundToDouble()
-        ? '${value.round()}'
-        : value.toStringAsFixed(1);
+    var length = double.parse(value.toStringAsFixed(6));
+    return length == length.roundToDouble()
+        ? '${length.round()}'
+        : length.toStringAsFixed(1);
   }
 }
 
