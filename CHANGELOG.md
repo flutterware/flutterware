@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Previews, scenarios and store screenshots: a picture of a 3D view shows the
+  frame it was taken of. With Flutter 3.52 it showed the frame before, so a
+  scene exported as a video ran one frame behind.
 - Assets: `fw run assets generate` writes a getter for every file under a
   package's `assets/` folder, at any depth, so code says
   `assets.icons.navbar.home` instead of a path. An image is an `ImageAsset`

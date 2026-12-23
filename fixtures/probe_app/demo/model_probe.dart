@@ -118,7 +118,7 @@ class _ModelProbeState extends State<ModelProbe> {
     required bool built,
   }) async {
     await loadSceneResources();
-    if (built) return fs.loadScene(asset, bundle: bundle);
+    if (built) return fs.loadScene(asset, bundle: bundle.assetSource);
     var bytes = await bundle.load(asset);
     return fs.Node.fromGlbBytes(
       bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
@@ -172,14 +172,13 @@ class _ModelProbeState extends State<ModelProbe> {
     _open?.seek(position.inMicroseconds / 1e6);
   }
 
-  /// The engine's default camera sits on -Z looking at the origin; the asset's
-  /// +Z face lands there after the importer's handedness flip.
+  /// On the +Z side, which the front of a glTF asset faces.
   fs.PerspectiveCamera _camera() {
     var p = _t.value.inMicroseconds / modelProbeDuration.inMicroseconds;
     var yaw = (-50 + 100 * p) * math.pi / 180;
     var d = 5.5 - 2.5 * p;
     return fs.PerspectiveCamera(
-      position: vm.Vector3(d * math.sin(yaw), 0.6, -d * math.cos(yaw)),
+      position: vm.Vector3(d * math.sin(yaw), 0.6, d * math.cos(yaw)),
       target: vm.Vector3.zero(),
     );
   }

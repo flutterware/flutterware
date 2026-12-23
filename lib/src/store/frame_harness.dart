@@ -31,6 +31,7 @@ import 'package:test_api/src/backend/suite.dart';
 import 'package:test_api/src/backend/test.dart' as backend;
 
 import '../devices.dart';
+import '../gpu_submissions.dart';
 import '../plugins/store.dart';
 import '../real_work/tracker.dart';
 import '../scenarios/asset_bundle.dart';
@@ -490,6 +491,7 @@ Future<void> _capture(WidgetTester tester, String out) async {
     var view = tester.binding.renderViews.single;
     var layer = view.debugLayer! as OffsetLayer;
     var dpr = view.flutterView.devicePixelRatio;
+    await gpuSubmissionsDone();
     var image = await layer.toImage(Offset.zero & (view.size * dpr));
     var data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
     image.dispose();
