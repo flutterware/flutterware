@@ -21,6 +21,11 @@
   base doesn't resolve without it, `fw compare` stops with a message naming
   both versions and the command that installs the missing one. See
   [A branch that moves Flutter](doc/comparison.md#a-branch-that-moves-flutter).
+- Comparison: a widget whose size, position or constraints differ only by
+  floating-point rounding is no longer a change. A size computed during a
+  route's transition is rounded differently at each frame, and a step with
+  equal pixels was reported as changed with `size: 34.2×11.0 → 34.2×11.0`.
+  Boxes are now compared as the report prints them, to a tenth of a pixel.
 - MCP: a worktree that pins another Flutter than the checkout the server was
   started in runs on the one it pins, taken from the same folder. An app
   launched there, and its `tool/flutterware.dart`, used to be built with the
