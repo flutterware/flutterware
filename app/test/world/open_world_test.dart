@@ -14,7 +14,6 @@ import 'package:flutterware/src/world/world.dart' show WorldService;
 import 'package:flutterware_app/src/plugins/native/worlds_results.dart';
 import 'package:flutterware_app/src/run/entrypoint_knobs.dart';
 import 'package:flutterware_app/src/utils/parameter_knobs.dart';
-import 'package:flutterware_app/src/utils/run_dir.dart';
 import 'package:flutterware_app/src/world/mail_catcher.dart';
 import 'package:flutterware_app/src/world/open_world.dart';
 import 'package:flutterware_app/src/world/world_files.dart';
@@ -269,11 +268,6 @@ void main() {
     await world.close();
     expect(world.phase, WorldPhase.closed);
     expect(world.people, isEmpty);
-    // The script's resident compiler went with it.
-    expect(
-      Directory(flutterwareRunDir()).listSync().map((e) => p.basename(e.path)),
-      isNot(contains(startsWith('world-compiler-$pid-'))),
-    );
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test(
@@ -569,6 +563,8 @@ void main() {
       greaterThanOrEqualTo(reload.script + reload.reassemble),
     );
     expect(world.log.last, contains('its onReassemble in'));
+    // The log line names the moment.
+    expect(world.log.last, contains('(reload.1)'));
 
     // Two at once — the Reload button and `worlds reload`, a save and a
     // click — reload one after the other, where the VM would refuse one.
@@ -599,39 +595,10 @@ void main() {
     );
     expect(await said('Greet'), 'hello, v2');
 
-    // Its compiler stops itself after 30 minutes without a request, and
-    // takes its info file with it: the script's VM then refuses every
-    // reload, until one is started at that path again. A Dart whose
-    // resident compiler cannot reload runs the script without one.
-    var versionFile = p.join(
-      Platform.environment['FLUTTER_ROOT']!,
-      'bin',
-      'cache',
-      'dart-sdk',
-      'version',
-    );
+    // Fixed, it reloads.
     script.writeAsStringSync(original.replaceAll('v1', 'v5'));
-    if (residentCompilerReloads(File(versionFile).readAsStringSync().trim())) {
-      var compiler = Directory(flutterwareRunDir())
-          .listSync()
-          .map((entity) => entity.path)
-          .singleWhere(
-            (path) => p.basename(path).startsWith('world-compiler-$pid-'),
-          );
-      var dart = p.join(Platform.environment['FLUTTER_ROOT']!, 'bin', 'dart');
-      await Process.run(dart, [
-        'compilation-server',
-        'shutdown',
-        '--resident-compiler-info-file=$compiler',
-      ]);
-      expect(File(compiler).existsSync(), isFalse);
-      var revived = await world.reload();
-      expect(revived.note, contains('had stopped'));
-      expect(await said('Greet'), 'hello, v5');
-      expect(world.log, contains(contains('a fresh one compiled this reload')));
-      // The log line names the moment.
-      expect(world.log.last, contains('(${revived.step})'));
-    }
+    await world.reload();
+    expect(await said('Greet'), 'hello, v5');
 
     // A script that exits under a reload is said to have, with the last
     // thing it said, rather than as a connection its VM no longer answers.
@@ -653,40 +620,6 @@ void main() {
         ),
       ),
     );
-  }, timeout: const Timeout(Duration(minutes: 2)));
-
-  test('a script that dies on the resident compiler is started once more, '
-      'with a fresh compiler', () async {
-    var marker = File('build/flaky_world.marker');
-    if (marker.existsSync()) marker.deleteSync();
-    addTearDown(() {
-      if (marker.existsSync()) marker.deleteSync();
-    });
-    var world = OpenWorld(
-      file: const WorldFile(
-        package: 'app',
-        path: 'test/world/fixtures/flaky_world.dart',
-        name: 'Flaky',
-      ),
-      worktree: p.dirname(Directory.current.path),
-      flutterSdkRoot: Platform.environment['FLUTTER_ROOT']!,
-      appRoot: Directory.current.path,
-      entrypoints: const [],
-      guests: (_) => throw StateError('nobody here has an app'),
-      // Not the machine's: the servers running under this worktree are
-      // somebody's, and a test attaching to them is no business of theirs.
-      runDir: () => emptyRunDir,
-    );
-    await world.open();
-    expect(world.phase, WorldPhase.open, reason: world.log.join('\n'));
-    expect(
-      world.log,
-      contains(
-        endsWith('The resident compiler was gone; starting a fresh one'),
-      ),
-    );
-    expect(world.people.keys, ['Ana']);
-    await world.close();
   }, timeout: const Timeout(Duration(minutes: 2)));
 }
 

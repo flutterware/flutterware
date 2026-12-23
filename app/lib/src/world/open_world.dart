@@ -151,22 +151,6 @@ class OpenWorld {
   late final _cache = FlutterCache(p.join(flutterSdkRoot, 'bin', 'cache'));
   late final Future<String> _host = ensureGuestHost(_cache, appRoot);
   late final _dart = p.join(flutterSdkRoot, 'bin', 'dart');
-  late final _compiler = WorldCompiler(_dart);
-
-  /// [_compiler], unless this Dart cannot reload what it compiles.
-  late final WorldCompiler? _resident = residentCompilerReloads(_dartVersion())
-      ? _compiler
-      : null;
-
-  String? _dartVersion() {
-    try {
-      return File(p.join(flutterSdkRoot, 'bin', 'cache', 'dart-sdk', 'version'))
-          .readAsStringSync()
-          .trim();
-    } on FileSystemException {
-      return null;
-    }
-  }
 
   final _clock = Stopwatch();
 
@@ -183,7 +167,6 @@ class OpenWorld {
   /// or has failed, or the script has.
   Future<void> open([Map<String, Object?> knobs = const {}]) async {
     phase = WorldPhase.opening;
-    unawaited(WorldCompiler.sweep(_dart));
     _prebuild();
     await _run(knobs);
   }
@@ -278,7 +261,7 @@ class OpenWorld {
       throw WorldRefusal(why);
     }
 
-    ({Duration code, Duration reassemble, String? compiler}) took;
+    ({Duration code, Duration reassemble}) took;
     DateTime reloadedAt;
     try {
       took = await script.reload();
@@ -325,7 +308,6 @@ class OpenWorld {
       reloadedAt,
       note: 'Reloaded in ${secs(elapsed)}: $parts',
     );
-    if (took.compiler case var compiler?) _say('$compiler.');
     _say(
       'Reloaded in ${secs(elapsed)}${step == null ? '' : ' ($step)'}: '
       '$parts',
@@ -337,7 +319,6 @@ class OpenWorld {
       appsTook: appsWatch.elapsed,
       apps: [for (var build in apps) build.label],
       step: step,
-      note: took.compiler,
     );
   }
 
@@ -717,7 +698,6 @@ class OpenWorld {
     _script = null;
     await Future.wait([
       for (var person in people.values) person._stop(),
-      _compiler.shutdown(),
       ?tracer?.close(),
     ]);
     tracer = null;
@@ -923,37 +903,13 @@ class OpenWorld {
     }
   }
 
-  /// Starts the script, once more with a fresh compiler if it died on the
-  /// compiler's socket before connecting: `dart run --resident` can find a
-  /// compiler whose idle timer — fired late, after the Mac slept — is taking
-  /// it down, and the script then dies with the connection reset.
-  Future<WorldScriptProcess> _startScript() async {
-    for (var attempt = 1; ; attempt++) {
-      var starting = true;
-      var said = <String>[];
-      try {
-        var script = await WorldScriptProcess.start(
-          dart: _dart,
-          packageRoot: p.join(worktree, file.package),
-          file: file.path,
-          compiler: _resident,
-          onOutput: (line) {
-            if (starting) said.add(line);
-            _say(line, printed: true);
-          },
-          onProgress: _say,
-        );
-        starting = false;
-        return script;
-      } on WorldScriptExited {
-        if (attempt > 1 || !said.any((l) => l.contains('SocketException'))) {
-          rethrow;
-        }
-        _say('The resident compiler was gone; starting a fresh one');
-        await _compiler.shutdown();
-      }
-    }
-  }
+  Future<WorldScriptProcess> _startScript() => WorldScriptProcess.start(
+    dart: _dart,
+    packageRoot: p.join(worktree, file.package),
+    file: file.path,
+    onOutput: (line) => _say(line, printed: true),
+    onProgress: _say,
+  );
 
   /// Where this world remembers the apps its people used, so the next
   /// opening builds them while the script is still starting its server —
@@ -1592,15 +1548,11 @@ class WorldReload {
     this.reassemble = Duration.zero,
     this.appsTook = Duration.zero,
     this.step,
-    this.note,
   });
 
   /// Its moment in the trace, `reload.2`: what came after it ran the new
   /// code, but for work already running.
   final String? step;
-
-  /// What it had to do first, and why: a fresh compiler, for one.
-  final String? note;
 
   /// The whole of it: [script], [reassemble], then [appsTook].
   final Duration elapsed;
