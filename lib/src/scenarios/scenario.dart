@@ -36,6 +36,7 @@ import 'network.dart';
 import 'notification.dart';
 import 'profile.dart';
 import 'progress.dart';
+import '../gpu_submissions.dart';
 import 'real_work.dart';
 import 'run_args.dart';
 import 'run_listener.dart';
@@ -3824,6 +3825,7 @@ class ScenarioTester {
         width = (view.size.width * scale).round();
         height = (view.size.height * scale).round();
       } else {
+        await gpuSubmissionsDone();
         var image = await layer.toImage(
           Offset.zero & (view.size * dpr),
           pixelRatio: scale / dpr,

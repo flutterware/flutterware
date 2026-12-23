@@ -106,24 +106,17 @@ class _PhoneRigProbeState extends State<PhoneRigProbe> {
       ),
     );
     _scene.add(body);
-    // Which way the quad faces is settled by looking: the camera orbits on
-    // the -Z side, where the engine's default camera sits, and the screen is
-    // a hair in front of that face.
+    // The quad faces +Z, the side the camera orbits on, and the screen is a
+    // hair in front of that face of the body.
     var screen = fs.WidgetComponent(
-      // Flipped, because the capture arrives on the quad mirrored left to
-      // right on this lane (flutter_tester, Metal) — from either side of it,
-      // with the projection's handedness checked against the orbit. Not
-      // diagnosed; a product rig owns its screen mesh and its UVs, so the
-      // fix lives there rather than in the widget.
-      child: Transform.flip(flipX: true, child: _Screen(t: _t)),
+      child: _Screen(t: _t),
       size: const Size(360, 780),
       pixelRatio: 2,
       worldHeight: 1.5,
     );
     screen.controller.addListener(_repaint);
     var screenNode = fs.Node(
-      localTransform: vm.Matrix4.translationValues(0, 0, 0.041)
-        ..rotateY(math.pi),
+      localTransform: vm.Matrix4.translationValues(0, 0, 0.041),
     )..addComponent(screen);
     _scene.add(screenNode);
     _screen = screen;

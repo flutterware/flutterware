@@ -36,6 +36,7 @@ import '../drive/guest_drive.dart' show runWireVerb;
 import '../drive/lane.dart';
 import '../drive/resolve.dart' show TargetError;
 import '../inspect/error.dart';
+import '../gpu_submissions.dart';
 import '../inspect/guest_errors.dart';
 import '../inspect/guest_inspect.dart';
 import '../inspect/reveal.dart';
@@ -1380,6 +1381,7 @@ Future<Map<String, Object?>> _capture(
       pixelRatio,
       (maxPictureSide - 1) / math.max(view.size.width, view.size.height),
     );
+    await gpuSubmissionsDone();
     var image = await layer.toImage(
       Offset.zero & (view.size * dpr),
       pixelRatio: drawnAt / dpr,

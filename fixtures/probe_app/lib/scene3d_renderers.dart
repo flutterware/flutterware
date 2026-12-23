@@ -10,6 +10,12 @@
 // `SceneView(renderers: scene3dRenderers)` or the canvas host's
 // `renderers:`.
 //
+// The rows are authored with `+Z` away from the viewer; in flutter_scene's
+// world it points at the viewer. The view mirrors every placement, the camera
+// and the sun across Z as it applies them: a position's Z and the angles about
+// X and Y change sign. An asset is not mirrored, so its own front faces the
+// camera at rotation 0.
+//
 // A surface is a placement with a slot. Its first child is drawn by the
 // view — handed in through the renderer's child callback, live — and
 // captured by flutter_scene onto the material of the mesh the surface
@@ -227,7 +233,7 @@ class _View3DState extends State<_View3D> {
       var root = await RealWork.run<fs.Node>(() async {
         await loadSceneResources();
         if (asset.isEmpty) return _quad();
-        return fs.loadScene(asset, bundle: bundle);
+        return fs.loadScene(asset, bundle: bundle.assetSource);
       });
       if (!mounted) return;
       _loading.remove(_keyOf(node));
@@ -273,10 +279,10 @@ class _View3DState extends State<_View3D> {
     var t = vm.Matrix4.translationValues(
       _row(node, 'positionX'),
       _row(node, 'positionY'),
-      _row(node, 'positionZ'),
+      -_row(node, 'positionZ'),
     );
-    t.rotateY(_row(node, 'rotationY') * rad);
-    t.rotateX(_row(node, 'rotationX') * rad);
+    t.rotateY(-_row(node, 'rotationY') * rad);
+    t.rotateX(-_row(node, 'rotationX') * rad);
     t.rotateZ(_row(node, 'rotationZ') * rad);
     var size = _row(node, 'size');
     if (placed.asset.isEmpty && placed.slot != null) {
@@ -485,12 +491,9 @@ class _View3DState extends State<_View3D> {
     for (var child in node.children) ..._meshNames(child),
   ];
 
-  /// A quad one unit square, facing the side the engine's default camera
-  /// sits on, with texture coordinates read from the top-left as glTF has
-  /// them — the plane the probe rig carries, built here instead of
-  /// imported. Which way is front was settled by looking (2026-09-06):
-  /// with the other winding the quad is culled at rotation 0 and reads
-  /// mirrored at 180.
+  /// A quad one unit square, facing the camera's side at rotation 0, with
+  /// texture coordinates read from the top-left as glTF has them — the plane
+  /// the probe rig carries, built here instead of imported.
   static fs.Node _quad() {
     var geometry = fs.MeshGeometry.fromArrays(
       positions: Float32List.fromList([
@@ -499,9 +502,9 @@ class _View3DState extends State<_View3D> {
         0.5, -0.5, 0, // bottom-right
         0.5, 0.5, 0, // top-right
       ]),
-      normals: Float32List.fromList([0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1]),
+      normals: Float32List.fromList([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
       texCoords: Float32List.fromList([0, 0, 0, 1, 1, 1, 1, 0]),
-      indices: [0, 2, 1, 0, 3, 2],
+      indices: [0, 1, 2, 0, 2, 3],
     );
     return fs.Node(name: 'quad', mesh: fs.Mesh(geometry, fs.UnlitMaterial()));
   }
@@ -543,16 +546,17 @@ class _View3DState extends State<_View3D> {
     var rad = math.pi / 180;
     var yaw = _row(view, 'lightYaw') * rad;
     var pitch = _row(view, 'lightPitch') * rad;
-    // Aimed down its local -Z; the node turns it by yaw about Y and pitch
-    // up from the horizon, so pitch 90 is straight down.
+    // Aimed down its local +Z, away from the camera's side once mirrored; the
+    // node turns it by yaw about Y and pitch up from the horizon, so pitch 90
+    // is straight down.
     var t = vm.Matrix4.identity()
-      ..rotateY(yaw)
-      ..rotateX(-pitch);
+      ..rotateY(-yaw)
+      ..rotateX(pitch);
     var sun = _sun;
     if (sun == null) {
       sun = fs.Node(name: 'sun')
         ..addComponent(
-          fs.DirectionalLightComponent.aimed(light, vm.Vector3(0, 0, -1)),
+          fs.DirectionalLightComponent.aimed(light, vm.Vector3(0, 0, 1)),
         );
       _scene.add(sun);
       _sun = sun;
@@ -566,7 +570,7 @@ class _View3DState extends State<_View3D> {
     var yaw = row('yaw') * math.pi / 180;
     var pitch = row('pitch') * math.pi / 180;
     var d = row('distance');
-    var target = vm.Vector3(row('targetX'), row('targetY'), row('targetZ'));
+    var target = vm.Vector3(row('targetX'), row('targetY'), -row('targetZ'));
     // The depth range follows the distance: with the engine's fixed 0.1 to
     // 1000 a screen 1.8 units in front of its body, seen face-on from 260
     // units away, lost the fight for depth to the body behind it
@@ -583,7 +587,7 @@ class _View3DState extends State<_View3D> {
           vm.Vector3(
             d * math.cos(pitch) * math.sin(yaw),
             d * math.sin(pitch),
-            -d * math.cos(pitch) * math.cos(yaw),
+            d * math.cos(pitch) * math.cos(yaw),
           ),
       target: target,
     );

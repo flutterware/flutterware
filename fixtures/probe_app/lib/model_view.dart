@@ -98,7 +98,7 @@ class _ModelViewState extends State<ModelView> {
     try {
       var model = await RealWork.run(() async {
         await loadSceneResources();
-        return fs.loadScene(widget.asset, bundle: bundle);
+        return fs.loadScene(widget.asset, bundle: bundle.assetSource);
       });
       if (!mounted) return;
       _scene.add(model);
@@ -137,7 +137,7 @@ class _ModelViewState extends State<ModelView> {
           vm.Vector3(
             d * math.cos(pitch) * math.sin(yaw),
             d * math.sin(pitch),
-            -d * math.cos(pitch) * math.cos(yaw),
+            d * math.cos(pitch) * math.cos(yaw),
           ),
       target: _target.clone(),
     );

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_scene/scene.dart' as fs;
+import 'package:vector_math/vector_math.dart' as vm;
 
 /// A flutter_scene [fs.Scene], constructed in the root zone.
 ///
@@ -25,8 +26,21 @@ import 'package:flutter_scene/scene.dart' as fs;
 /// walk paints each stop once and photographs that paint, so a held frame is
 /// the previous stop's picture. On CI's Linux and Windows runners the first
 /// stop of a walk showed the screen from before its seek.
+///
+/// Its environment is mirrored across Z. The scenes here are authored with
+/// `+Z` away from the viewer, and their renderers mirror them into the
+/// engine's world, where it points at the viewer. The reflections go with
+/// them.
+///
+/// flutter_scene's Flutter half is installed first. A running app has it from
+/// its plugin registrant, which a test harness does not run.
 fs.Scene rootZoneScene() =>
-    Zone.root.run(fs.Scene.new)..maxGpuFramesInFlight = 0;
+    Zone.root.run(() {
+        fs.FlutterScene.ensureInitialized();
+        return fs.Scene();
+      })
+      ..maxGpuFramesInFlight = 0
+      ..environmentTransform = (vm.Matrix3.identity()..setEntry(2, 2, -1));
 
 /// Loads what a scene here needs before its first frame: flutter_scene's
 /// shaders and static resources, and the radiance of its default
