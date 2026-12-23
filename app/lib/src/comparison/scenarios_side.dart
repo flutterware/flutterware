@@ -28,6 +28,7 @@ import 'scenario_alignment.dart';
 class ScenariosSide {
   ScenariosSide({
     required this.flutterSdkRoot,
+    this.sdkRoots = const {},
     required this.packagePath,
     required this.directory,
     this.projectClock,
@@ -46,8 +47,10 @@ class ScenariosSide {
     required String package,
     required String packagePath,
     required String flutterSdkRoot,
+    Map<String, String> sdkRoots = const {},
   }) => ScenariosSide(
     flutterSdkRoot: flutterSdkRoot,
+    sdkRoots: sdkRoots,
     packagePath: packagePath,
     directory: core.scanRootFor(package),
     projectClock: core.host.projectClock,
@@ -55,6 +58,12 @@ class ScenariosSide {
   );
 
   final String flutterSdkRoot;
+
+  /// The SDK a checkout runs on when it is not [flutterSdkRoot], by the
+  /// checkout's path: a base that pins another Flutter — see `ResolvedBase`.
+  final Map<String, String> sdkRoots;
+
+  String _sdkRootOf(String checkout) => sdkRoots[checkout] ?? flutterSdkRoot;
 
   /// The package inside each checkout, relative to its top level.
   final String packagePath;
@@ -176,7 +185,7 @@ class ScenariosSide {
     return ScenarioRunner(
       packageRoot: packageRoot,
       directory: directory,
-      flutterSdkRoot: flutterSdkRoot,
+      flutterSdkRoot: _sdkRootOf(checkout),
       buildDirectory: claimBuildDirectory(
         packageRoot,
         root: comparisonBuildRoot,

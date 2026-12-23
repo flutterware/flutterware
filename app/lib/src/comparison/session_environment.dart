@@ -21,6 +21,7 @@ import 'last_run.dart';
 import 'last_run_store.dart';
 import 'pages_half.dart';
 import 'previews_side.dart';
+import 'resolved_base.dart';
 import 'runner.dart';
 import 'scenarios_runner.dart';
 import 'scenarios_side.dart';
@@ -156,9 +157,10 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
   /// panel and `fw compare` write into the same `index.json`, so an id that
   /// means one thing here and another there is a deep link that lands
   /// nowhere.
-  bool get _qualify =>
-      {..._previewsPackages, ..._scenariosPackages, ..._pagesPackages}.length >
-      1;
+  bool get _qualify => _comparedPackages.length > 1;
+
+  List<String> get _comparedPackages =>
+      {..._previewsPackages, ..._scenariosPackages, ..._pagesPackages}.toList();
 
   /// A package's path relative to the checkout top level.
   String _relative(String packageInWorktree) => p.relative(
@@ -179,37 +181,22 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
           ? 'reusing the base checkout of $sha7'
           : 'checking out $sha7',
     );
-    var checkout = await BaseCheckout.ensure(
+    var resolved = await ResolvedBase.ensure(
       repoRoot: topLevel,
       sha: base.sha,
-      cacheRoot: BaseCheckout.defaultRoot,
-      resolve: (path) async {
-        // SDK links are machine-made and `.gitignore` hides them, so a fresh
-        // checkout has none. The base is given the SDK this session runs
-        // under, which is the only SDK flutterware has: the one the invocation
-        // named.
-        //
-        // Nothing makes the base use the one it pinned instead — see
-        // `ComparisonRunner.sdk`.
-        var link = Link(p.join(path, '.fvm', 'flutter_sdk'));
-        if (!link.existsSync()) {
-          Directory(p.dirname(link.path)).createSync(recursive: true);
-          link.createSync(flutterSdk.root);
-        }
-        onProgress?.call(
-          'resolving dependencies in the base checkout (flutter pub get)',
-        );
-        var result = await Process.run(flutterSdk.flutter, [
-          'pub',
-          'get',
-        ], workingDirectory: path);
-        if (result.exitCode != 0) {
-          throw StateError('pub get failed in the base checkout');
-        }
-      },
+      running: flutterSdk,
+      packagePath: _relative(_comparedPackages.firstOrNull ?? '.'),
+      onResolving: () => onProgress?.call(
+        'resolving dependencies in the base checkout (flutter pub get)',
+      ),
     );
-    return checkout.path;
+    _baseSdk = resolved.sdk.isOther ? resolved.sdk.sdk : null;
+    return resolved.checkout.path;
   }
+
+  /// The SDK the base runs on when it is not [flutterSdk], once
+  /// [prepareBase] has said: a base that pins another Flutter.
+  FlutterSdkPath? _baseSdk;
 
   @override
   Future<ComparisonResult> runPreviews(
@@ -288,7 +275,7 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
     var total = 0;
     for (var package in packages) {
       if (packages.length > 1) onProgress?.call('scenarios in $package');
-      var side = _scenariosSide(package);
+      var side = _scenariosSide(package, baseRoot);
       // Nothing is narrated per side any more. This used to promise a harness
       // per side before the runner had decided whether it needed one, and the
       // run that needs none now never builds one — see `ScenariosRunner.plan`.
@@ -309,6 +296,7 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
           source: source,
           cache: _cache,
           sdk: renderKeyOf(flutterSdk),
+          baseSdk: _baseSdk == null ? null : renderKeyOf(_baseSdk!),
           pixels: PixelInputs.ofScenarios(
             packagePath: side.packagePath,
             roots: [topLevel, baseRoot],
@@ -408,6 +396,7 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
           baseSha: base.sha,
           cache: _cache,
           dart: flutterSdk.dart,
+          baseDart: _baseSdk?.dart,
           browser: browser,
           onItem: (row) => onRow(row.inPackage(package, qualify: qualify)),
           onProgress: onProgress,
@@ -446,12 +435,14 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
       baseSha: base.sha,
       cache: _cache,
       sdk: renderKeyOf(flutterSdk),
+      baseSdk: _baseSdk == null ? null : renderKeyOf(_baseSdk!),
       onItem: onItem,
       onPlan: onPlan,
       onProgress: onProgress,
       cancel: cancel,
       side: PreviewsSide(
         flutterSdkRoot: flutterSdk.root,
+        sdkRoots: {baseRoot: ?_baseSdk?.root},
         packagePath: _relative(package),
         root: core.rootFor(package),
         previewAnnotations: core.previewAnnotationsFor(package),
@@ -465,13 +456,15 @@ class SessionComparisonEnvironment implements ComparisonEnvironment {
     );
   }
 
-  ScenariosSide _scenariosSide(String package) => ScenariosSide.of(
-    _scenarios!,
-    package: package,
-    // The key names a folder; the checkout path is its package's.
-    packagePath: _relative(_scenarios!.packagePathFor(package)),
-    flutterSdkRoot: flutterSdk.root,
-  );
+  ScenariosSide _scenariosSide(String package, String baseRoot) =>
+      ScenariosSide.of(
+        _scenarios!,
+        package: package,
+        // The key names a folder; the checkout path is its package's.
+        packagePath: _relative(_scenarios!.packagePathFor(package)),
+        flutterSdkRoot: flutterSdk.root,
+        sdkRoots: {baseRoot: ?_baseSdk?.root},
+      );
 
   /// Writes the artifact where `fw compare` writes it, so the GUI and the CLI
   /// leave one file rather than two.

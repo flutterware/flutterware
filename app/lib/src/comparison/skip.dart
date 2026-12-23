@@ -352,6 +352,17 @@ class SkipDecision {
   /// learn which path the two checkouts disagreed about.
   final String? reason;
 
+  /// The decision for every entry when the two sides are drawn by different
+  /// SDKs: the base pins another Flutter and runs on it.
+  ///
+  /// Files that agree on both sides say nothing then, since the engine and
+  /// the framework that draw them do not.
+  static const otherSdk = SkipDecision(
+    skip: false,
+    changed: [],
+    reason: 'the base is drawn by the other Flutter it pins',
+  );
+
   /// Decides for one entry, given the paths it was last compiled from.
   ///
   /// [pixels] are the inputs the compiler's own list does not name and that

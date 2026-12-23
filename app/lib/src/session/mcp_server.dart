@@ -17,6 +17,8 @@ import '../shell/worktree.dart';
 import '../shell/worktree_discovery.dart';
 import '../constants.dart';
 import '../plugins/plugin_core.dart';
+import '../utils/checkout_sdk.dart';
+import '../utils/flutter_sdk.dart';
 import 'action_shapes.generated.dart';
 import 'job.dart';
 import 'session.dart';
@@ -41,6 +43,7 @@ base class FlutterwareMcpServer extends MCPServer with ToolsSupport {
     Directory? workingDirectory,
     this.registry,
     this.openSession,
+    this.flutterSdk,
   }) : workingDirectory = workingDirectory ?? Directory.current,
        super.fromStreamChannel(
          // The same constant `fw --version` prints. It was a literal here, and
@@ -454,6 +457,33 @@ base class FlutterwareMcpServer extends MCPServer with ToolsSupport {
   /// Which cores this server exposes. Null means the default set.
   final PluginCoreRegistry? registry;
 
+  /// The SDK this server runs on, or null for the one that started it — see
+  /// [FlutterSdkPath.findSdk]. A test names one it built.
+  final FlutterSdkPath? flutterSdk;
+
+  /// The SDK a call about [directory] runs on.
+  ///
+  /// The server runs on the SDK it was started with, for the checkout it was
+  /// started in. A client can start it in the main checkout and then work in
+  /// a worktree that pins another Flutter: launching an app there failed in
+  /// pub (`The current Flutter SDK version is 3.52.0-0.1.pre. Because app
+  /// requires Flutter SDK version 3.52.0-0.2.pre…`), and compiling its
+  /// `tool/flutterware.dart` with an older Dart failed every call. So each
+  /// call runs on what its checkout pins, as `fw` run there does — see
+  /// [CheckoutSdk].
+  ///
+  /// Null when there is no SDK at all, which [Session.open] refuses in its
+  /// own words.
+  Future<CheckoutSdk?> _sdkFor(Directory directory) async {
+    var running = flutterSdk ?? await FlutterSdkPath.findSdk();
+    if (running == null) return null;
+    return CheckoutSdk.of(
+      findRepoRoot(directory.path) ?? directory.path,
+      running: running,
+      startedIn: _startRoot,
+    );
+  }
+
   /// How to get a session, when the caller has an opinion. Public for the same
   /// reason `FwCli` takes one: a test that drives both surfaces over the *same*
   /// session is what makes "the two agree" a checked claim rather than a hope.
@@ -471,6 +501,7 @@ base class FlutterwareMcpServer extends MCPServer with ToolsSupport {
   }) async {
     Session session;
     String? checkoutNote;
+    String? sdkNote;
     try {
       if (openSession case var open?) {
         session = await open();
@@ -479,9 +510,16 @@ base class FlutterwareMcpServer extends MCPServer with ToolsSupport {
           named ? (request.arguments?['worktree'] as String?) : null,
         );
         checkoutNote = project.note;
+        var sdk = await _sdkFor(project.directory);
+        sdkNote = sdk?.problem(
+          'This checkout',
+          outcome: 'This answer ran on ${sdk.ranOn}.',
+          then: 'and the next call runs on it',
+        );
         session = await Session.open(
           project.directory,
           registry: registry,
+          flutterSdk: sdk?.sdk,
           // Sessions log, and the default sink is stdout — which here is
           // the wire. A plugin that logs while loading would not be
           // noisy, it would be a corrupt frame, so the sink is part of
@@ -497,13 +535,18 @@ base class FlutterwareMcpServer extends MCPServer with ToolsSupport {
       // client renders as a protocol-level failure with the cause nowhere on
       // screen. It is an answer like any other: the message already says
       // what to fix.
+      //
+      // A checkout on the wrong SDK fails here most often, compiling its
+      // `tool/flutterware.dart`, so the note on which SDK goes with it.
       var refusal = _error('$e');
+      if (sdkNote != null) refusal = withNote(refusal, sdkNote, first: true);
       return checkoutNote == null
           ? refusal
           : withNote(refusal, checkoutNote, first: true);
     }
     try {
       var result = await body(session);
+      if (sdkNote != null) result = withNote(result, sdkNote, first: true);
       // First, because it changes how everything after it reads.
       if (checkoutNote != null) {
         result = withNote(result, checkoutNote, first: true);
@@ -555,6 +598,14 @@ base class FlutterwareMcpServer extends MCPServer with ToolsSupport {
           ? null
           : _startRoot,
     );
+  }
+
+  /// Which Flutter [session] runs on: the version, or where it is when it
+  /// records none. Beside `root`, because a worktree can pin another one
+  /// than the checkout this server was started in.
+  static String _flutterOf(Session session) {
+    var sdk = session.workspace.flutterSdk;
+    return sdk.version ?? sdk.root;
   }
 
   /// How many rows of any one list a status reply carries.
@@ -631,6 +682,7 @@ base class FlutterwareMcpServer extends MCPServer with ToolsSupport {
           return _json({
             'root': session.root,
             'worktree': session.worktree.branch ?? session.worktree.path,
+            'flutter': _flutterOf(session),
             'review': reviewStatusJson(session.worktree.path),
             'plugins': [
               core.report.toJson(
@@ -645,6 +697,7 @@ base class FlutterwareMcpServer extends MCPServer with ToolsSupport {
         return _json({
           'root': session.root,
           'worktree': session.worktree.branch ?? session.worktree.path,
+          'flutter': _flutterOf(session),
           // **Notes are not a plugin, so nothing else here would mention
           // them.** A human can leave one on a line of the diff while the agent
           // works — that is what the feature is for — and before this line the

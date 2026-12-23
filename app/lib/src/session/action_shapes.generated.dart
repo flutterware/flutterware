@@ -370,6 +370,144 @@ final resultShapes = <String, ResultShape>{
       },
     ],
   }),
+  'AssetGeneratePackage': ResultShape.fromJson(<String, Object?>{
+    'type': 'AssetGeneratePackage',
+    'fields': <Object?>[
+      <String, Object?>{
+        'name': 'path',
+        'type': 'String',
+        'doc': 'The package, as `tool/flutterware.dart` declares it.',
+      },
+      <String, Object?>{
+        'name': 'directory',
+        'type': 'String',
+        'doc':
+            'The folder the getters were read from, relative to the package.',
+      },
+      <String, Object?>{
+        'name': 'output',
+        'type': 'String',
+        'doc': 'The Dart file, relative to the worktree.',
+      },
+      <String, Object?>{
+        'name': 'flutter',
+        'type': 'bool',
+        'doc': 'A Flutter package.',
+      },
+      <String, Object?>{
+        'name': 'changed',
+        'type': 'List<String>',
+        'doc': 'The files this run wrote, or would write with `check`, relative to the worktree.',
+      },
+      <String, Object?>{
+        'name': 'images',
+        'type': 'int',
+        'doc': 'Getters that return an `ImageAsset`.',
+      },
+      <String, Object?>{
+        'name': 'vectors',
+        'type': 'int',
+        'doc': 'Getters that return a `VectorAsset`.',
+      },
+      <String, Object?>{
+        'name': 'paths',
+        'type': 'int',
+        'doc': 'Getters that return the path as a `String`.',
+      },
+      <String, Object?>{
+        'name': 'fontFamilies',
+        'type': 'List<String>',
+        'doc': 'The constants in `FontFamilies`.',
+      },
+      <String, Object?>{
+        'name': 'pubspecLines',
+        'type': 'List<String>',
+        'doc': 'The entries between the markers under `flutter: assets:`.',
+      },
+      <String, Object?>{
+        'name': 'unshippedFonts',
+        'type': 'List<String>',
+        'doc': 'Font files that no `fonts:` entry names.',
+      },
+    ],
+  }),
+  'AssetGenerateResult': ResultShape.fromJson(<String, Object?>{
+    'type': 'AssetGenerateResult',
+    'fields': <Object?>[
+      <String, Object?>{
+        'name': 'packages',
+        'type': 'List<AssetGeneratePackage>',
+        'shape': <String, Object?>{
+          'type': 'AssetGeneratePackage',
+          'fields': <Object?>[
+            <String, Object?>{
+              'name': 'path',
+              'type': 'String',
+              'doc': 'The package, as `tool/flutterware.dart` declares it.',
+            },
+            <String, Object?>{
+              'name': 'directory',
+              'type': 'String',
+              'doc': 'The folder the getters were read from, relative to the package.',
+            },
+            <String, Object?>{
+              'name': 'output',
+              'type': 'String',
+              'doc': 'The Dart file, relative to the worktree.',
+            },
+            <String, Object?>{
+              'name': 'flutter',
+              'type': 'bool',
+              'doc': 'A Flutter package.',
+            },
+            <String, Object?>{
+              'name': 'changed',
+              'type': 'List<String>',
+              'doc': 'The files this run wrote, or would write with `check`, relative to the worktree.',
+            },
+            <String, Object?>{
+              'name': 'images',
+              'type': 'int',
+              'doc': 'Getters that return an `ImageAsset`.',
+            },
+            <String, Object?>{
+              'name': 'vectors',
+              'type': 'int',
+              'doc': 'Getters that return a `VectorAsset`.',
+            },
+            <String, Object?>{
+              'name': 'paths',
+              'type': 'int',
+              'doc': 'Getters that return the path as a `String`.',
+            },
+            <String, Object?>{
+              'name': 'fontFamilies',
+              'type': 'List<String>',
+              'doc': 'The constants in `FontFamilies`.',
+            },
+            <String, Object?>{
+              'name': 'pubspecLines',
+              'type': 'List<String>',
+              'doc':
+                  'The entries between the markers under `flutter: assets:`.',
+            },
+            <String, Object?>{
+              'name': 'unshippedFonts',
+              'type': 'List<String>',
+              'doc': 'Font files that no `fonts:` entry names.',
+            },
+          ],
+        },
+      },
+      <String, Object?>{
+        'name': 'check',
+        'type': 'bool',
+        'doc': 'True when the run only compared and wrote nothing.',
+      },
+      <String, Object?>{'name': 'ok', 'type': 'bool'},
+    ],
+    'gates': true,
+  }),
   'AssetListPackage': ResultShape.fromJson(<String, Object?>{
     'type': 'AssetListPackage',
     'fields': <Object?>[

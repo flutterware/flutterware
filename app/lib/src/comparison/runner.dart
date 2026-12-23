@@ -335,6 +335,7 @@ class ComparisonRunner {
     required this.side,
     required this.cache,
     required this.sdk,
+    this.baseSdk,
     this.packageConfig,
     this.only,
     this.onItem,
@@ -371,22 +372,22 @@ class ComparisonRunner {
   final ComparisonSide side;
   final ShotCache cache;
 
-  /// The SDK both sides are rendered with, as `FlutterSdkPath.identity` names
-  /// it — so switching SDKs invalidates the cache rather than handing back
-  /// pictures the current engine would not draw.
+  /// The SDK the head is rendered with, as `renderKeyOf` names it — so
+  /// switching SDKs invalidates the cache rather than handing back pictures
+  /// the current engine would not draw.
   ///
   /// Handed in rather than found. It was found, with `findSdk`, which answers
   /// null inside the studio — a compiled app has no SDK above its binary — so
   /// every picture the panel rendered was keyed `unknown`: shared with no
   /// `fw compare`, and served unchanged across an SDK upgrade.
-  ///
-  /// **Not checked against what the base commit wanted.** Two checkouts that
-  /// pin different Flutter versions differ in every pixel for reasons that are
-  /// not the branch's, and both are rendered with this one: the SDK is
-  /// whichever one the invocation names, and teaching a comparison to invoke
-  /// an older one is not built. What is built is saying so — see
-  /// `SdkPin.caveat`.
   final String sdk;
+
+  /// The SDK the base is rendered with, when it is not [sdk]: a base that
+  /// pins another Flutter runs on that one — see `ResolvedBase`.
+  ///
+  /// Two SDKs can draw the same code differently, so with two nothing is
+  /// skipped: the closures agreeing says nothing about the pixels.
+  final String? baseSdk;
 
   /// Relative path of the package config inside each checkout, for resolving
   /// `package:` imports. Null falls back to the conventional location.
@@ -479,6 +480,7 @@ class ComparisonRunner {
         packageConfig: packageConfig,
         memoDirectory: cache.memo.directory,
         sdkKey: sdk,
+        baseSdkKey: baseSdk ?? sdk,
         sharedSources: side.sharedSources,
       ).decide,
     );
@@ -855,6 +857,7 @@ class _PlanInputs {
     required this.packageConfig,
     required this.memoDirectory,
     required this.sdkKey,
+    required this.baseSdkKey,
     this.sharedSources = const [],
   });
 
@@ -881,6 +884,7 @@ class _PlanInputs {
   final String? packageConfig;
   final String memoDirectory;
   final String sdkKey;
+  final String baseSdkKey;
 
   /// See [ComparisonSide.sharedSources].
   final List<String> sharedSources;
@@ -926,8 +930,26 @@ class _PlanInputs {
       var file = files[id]!;
       var lock = locks.forPackages(_packagesOf(headGraph, file));
       keys[id] = (
-        base: _keyFor(id, baseGraph, baseRoot, file, pixels, lock, digests),
-        head: _keyFor(id, headGraph, headRoot, file, pixels, lock, digests),
+        base: _keyFor(
+          id,
+          baseGraph,
+          baseRoot,
+          file,
+          pixels,
+          lock,
+          digests,
+          baseSdkKey,
+        ),
+        head: _keyFor(
+          id,
+          headGraph,
+          headRoot,
+          file,
+          pixels,
+          lock,
+          digests,
+          sdkKey,
+        ),
       );
     }
     for (var id in ids) {
@@ -938,18 +960,38 @@ class _PlanInputs {
       // from the head graph, like the closure above it and for the same
       // reason.
       var lock = locks.forPackages(_packagesOf(headGraph, file));
-      var decision = SkipDecision.of(
-        entryId: id,
-        memo: memo,
-        baseRoot: baseRoot,
-        headRoot: headRoot,
-        pixels: pixels,
-        digests: digests,
-        lock: lock,
-      );
+      var decision = baseSdkKey != sdkKey
+          ? SkipDecision.otherSdk
+          : SkipDecision.of(
+              entryId: id,
+              memo: memo,
+              baseRoot: baseRoot,
+              headRoot: headRoot,
+              pixels: pixels,
+              digests: digests,
+              lock: lock,
+            );
       keys[id] = (
-        base: _keyFor(id, baseGraph, baseRoot, file, pixels, lock, digests),
-        head: _keyFor(id, headGraph, headRoot, file, pixels, lock, digests),
+        base: _keyFor(
+          id,
+          baseGraph,
+          baseRoot,
+          file,
+          pixels,
+          lock,
+          digests,
+          baseSdkKey,
+        ),
+        head: _keyFor(
+          id,
+          headGraph,
+          headRoot,
+          file,
+          pixels,
+          lock,
+          digests,
+          sdkKey,
+        ),
       );
 
       if (decision.skip) {
@@ -997,6 +1039,7 @@ class _PlanInputs {
     PixelInputs pixels,
     LockReach lock,
     DigestCache digests,
+    String sdk,
   ) => ShotKey.of(
     kind: 'preview',
     entryId: id,
@@ -1005,6 +1048,6 @@ class _PlanInputs {
       root: root,
       digests: digests,
     ).merge(pixels.inRoot(root)).merge(lock.inRoot(root)).fingerprint,
-    sdk: sdkKey,
+    sdk: sdk,
   );
 }

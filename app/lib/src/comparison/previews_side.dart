@@ -44,6 +44,7 @@ import 'runner.dart';
 class PreviewsSide implements ComparisonSide {
   PreviewsSide({
     required this.flutterSdkRoot,
+    this.sdkRoots = const {},
     required this.packagePath,
     required this.root,
     required this.previewAnnotations,
@@ -53,6 +54,12 @@ class PreviewsSide implements ComparisonSide {
   });
 
   final String flutterSdkRoot;
+
+  /// The SDK a checkout runs on when it is not [flutterSdkRoot], by the
+  /// checkout's path: a base that pins another Flutter — see `ResolvedBase`.
+  final Map<String, String> sdkRoots;
+
+  String _sdkRootOf(String checkout) => sdkRoots[checkout] ?? flutterSdkRoot;
 
   /// The package inside each checkout, relative — `.` for a single-package
   /// project, `fixtures/probe_app` in a workspace.
@@ -170,7 +177,7 @@ class PreviewsSide implements ComparisonSide {
     );
     var runner = PreviewTestRunner(
       packageRoot: packageRoot,
-      flutterSdkRoot: flutterSdkRoot,
+      flutterSdkRoot: _sdkRootOf(checkout),
       read: () => (entries: wanted, canvases: canvases),
       buildDirectory: buildDirectory,
       // Read once, and shareable: see `TesterHost.followEdits`.
