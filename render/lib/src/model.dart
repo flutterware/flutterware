@@ -429,7 +429,7 @@ class VgRecording {
       }
       if (rgba) {
         var raw = await entry.value.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
+          format: ui.ImageByteFormat.rawStraightRgba,
         );
         imageRgba[entry.key] = raw!.buffer.asUint8List();
       }
