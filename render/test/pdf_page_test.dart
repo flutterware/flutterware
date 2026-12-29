@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -208,6 +209,26 @@ void main() {
       var doc = PdfDocument(compress: false);
       await capturePdfPage(doc, _boundary(tester));
       expect(_text(await doc.save()), matches(RegExp(r'/ca\s*0\.5\b')));
+    });
+  });
+
+  testWidgets('a translucent picture keeps its colours', (tester) async {
+    // Half see-through orange: were its colours already darkened by its
+    // transparency, the page would apply that twice.
+    var picture = await tester.runAsync(() async {
+      var recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawRect(
+        const Rect.fromLTWH(0, 0, 8, 8),
+        Paint()..color = const Color.fromRGBO(255, 128, 0, 0.5),
+      );
+      return recorder.endRecording().toImage(8, 8);
+    });
+    await tester.pumpWidget(_host(RawImage(image: picture)));
+    await tester.runAsync(() async {
+      var recording = captureVector(_boundary(tester));
+      await recording.encodeImages(png: false);
+      var pixel = recording.imageRgba.values.single.sublist(0, 4);
+      expect(pixel, [255, closeTo(128, 1), 0, closeTo(128, 1)]);
     });
   });
 

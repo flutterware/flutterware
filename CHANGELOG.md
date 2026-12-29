@@ -122,6 +122,9 @@
   Flutter placed each character, kerning included. An effect seen through a
   clip is rasterized only where it shows, and stored as a JPEG when it is
   opaque.
+- Renders: a picture that is partly see-through keeps its colours in a PDF. Its
+  soft edges and shadows used to come out too dark, as a dark line around a
+  cut-out photo.
 - Renders: a renderer in a `RenderPool` no longer keeps the images of every
   render it served. Its memory used to grow by each decoded photo.
 
