@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Previews: `fw run previews screenshot` works again with Flutter 3.52, where it
+  failed after 30 seconds with a `TimeoutException`. The engine now reads its
+  VM service from a file, which the preview's process did not have. The previews
+  panel and the apps of a world run on the same process.
 - Previews, scenarios and store screenshots: a picture of a 3D view shows the
   frame it was taken of. With Flutter 3.52 it showed the frame before, so a
   scene exported as a video ran one frame behind.

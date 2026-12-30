@@ -179,6 +179,7 @@ void main() => runApp(
       nativeSourceDir: p.join(appRoot, 'native'),
       nativeBuildDir: p.join(appRoot, 'build', 'catalog', 'native'),
       engineDir: engineDir,
+      cache: cache,
     );
     await compileScene(
       scenePath: scene.path,
@@ -398,8 +399,8 @@ void main() => runApp(
       File(
         p.join(
           repoRoot,
-          'examples',
-          'example',
+          'fixtures',
+          'probe_app',
           'assets',
           'fonts',
           'Roboto-Bold.ttf',

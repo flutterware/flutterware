@@ -84,6 +84,11 @@ class FlutterCache {
   String get isolateSnapshotData =>
       p.join(_hostEngineDir, 'isolate_snapshot.bin');
 
+  /// The kernel of the VM service, which the engine loads from a file of its
+  /// own since Flutter 3.52. An older checkout has none.
+  String get vmServiceKernel =>
+      p.join(_hostEngineDir, 'vmservice_snapshot.dill');
+
   /// The engine revision the cached artifacts were built at. Used to fetch the
   /// matching embedder engine from Flutter's artifact storage.
   String get engineRevision =>

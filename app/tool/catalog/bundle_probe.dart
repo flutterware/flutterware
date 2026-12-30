@@ -63,6 +63,7 @@ void main() => runApp(
     nativeSourceDir: p.join(packageRoot, 'native'),
     nativeBuildDir: p.join(packageRoot, 'build', 'catalog', 'native'),
     engineDir: engineDir,
+    cache: cache,
   );
 
   // A — what the Flutter tool builds.

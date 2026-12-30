@@ -2118,6 +2118,9 @@ void main() {
     await s.screen('before the kill');
     // A step is handed over when the next one is taken.
     await s.pumpWidget(const Text('going', textDirection: TextDirection.ltr));
+    // The step leaves through the VM service, which since Flutter 3.52 takes a
+    // moment to send it. A process killed within that moment loses it.
+    sleep(const Duration(seconds: 1));
     Process.killPid(pid, ProcessSignal.sigkill);
   });
 }

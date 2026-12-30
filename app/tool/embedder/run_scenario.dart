@@ -88,6 +88,7 @@ Future<void> main(List<String> args) async {
     nativeSourceDir: p.join(packageRoot, 'native'),
     nativeBuildDir: p.join(buildDir, 'native'),
     engineDir: engineDir,
+    cache: cache,
   );
 
   var guestServer = await _bind(guestSocketPath);
