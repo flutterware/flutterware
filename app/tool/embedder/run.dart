@@ -43,6 +43,7 @@ Future<void> main() async {
     nativeSourceDir: p.join(packageRoot, 'native'),
     nativeBuildDir: nativeBuildDir,
     engineDir: engineDir,
+    cache: cache,
   );
 
   var socketFile = File(socketPath);

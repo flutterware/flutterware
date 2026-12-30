@@ -943,6 +943,7 @@ class _Daemon {
           nativeSourceDir: p.join(config.appPackageRoot, 'native'),
           nativeBuildDir: p.join(_buildDir, 'native'),
           engineDir: engineDir,
+          cache: _cache,
         ),
       );
     }();

@@ -179,6 +179,7 @@ void main() => runApp(
       nativeSourceDir: p.join(appRoot, 'native'),
       nativeBuildDir: p.join(appRoot, 'build', 'catalog', 'native'),
       engineDir: engineDir,
+      cache: cache,
     );
     await compileScene(
       scenePath: scene.path,

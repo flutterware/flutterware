@@ -40,6 +40,7 @@ void main() {
       nativeSourceDir: p.join(packageRoot, 'native'),
       nativeBuildDir: p.join(buildDir, 'native'),
       engineDir: engineDir,
+      cache: cache,
     );
 
     var socketFile = File(socketPath);

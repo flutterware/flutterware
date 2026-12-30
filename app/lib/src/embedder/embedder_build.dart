@@ -173,6 +173,7 @@ Future<String> buildHost({
   required String nativeSourceDir,
   required String nativeBuildDir,
   required String engineDir,
+  required FlutterCache cache,
   bool quiet = false,
 }) async {
   if (!quiet) stdout.writeln('[embedder] configuring + building the C host');
@@ -184,7 +185,30 @@ Future<String> buildHost({
     '-DFLUTTER_ENGINE_DIR=$engineDir',
   ], quiet: quiet);
   await _run('cmake', ['--build', nativeBuildDir], quiet: quiet);
+  linkVmServiceKernel(nativeBuildDir, cache);
   return p.join(nativeBuildDir, 'host');
+}
+
+/// Puts the VM service's kernel in [hostDir], beside the `host` executable,
+/// which is one of the places the engine looks for it. Without it the guest
+/// draws but starts no VM service, and says nothing about it.
+///
+/// Beside the host rather than in the assets: a render bundle is made of
+/// those, and would carry its 17MB for nothing.
+void linkVmServiceKernel(String hostDir, FlutterCache cache) {
+  var kernel = cache.vmServiceKernel;
+  var link = Link(p.join(hostDir, 'vmservice_snapshot.dill'));
+  if (!File(kernel).existsSync()) {
+    if (link.existsSync()) link.deleteSync();
+    return;
+  }
+  if (link.existsSync() && link.targetSync() == kernel) return;
+  // Made aside and moved into place, because two processes can build the same
+  // host at once.
+  var staged = Link('${link.path}.$pid');
+  if (staged.existsSync()) staged.deleteSync();
+  staged.createSync(kernel);
+  staged.renameSync(link.path);
 }
 
 /// Resolves [name] without relying on `PATH`.

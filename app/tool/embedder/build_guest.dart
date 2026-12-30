@@ -29,6 +29,7 @@ Future<void> main() async {
     nativeSourceDir: p.join(packageRoot, 'native'),
     nativeBuildDir: p.join(buildDir, 'native'),
     engineDir: engineDir,
+    cache: cache,
   );
 
   stdout.writeln('ASSETS_DIR=$assetsDir');
