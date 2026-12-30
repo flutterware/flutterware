@@ -399,8 +399,8 @@ void main() => runApp(
       File(
         p.join(
           repoRoot,
-          'examples',
-          'example',
+          'fixtures',
+          'probe_app',
           'assets',
           'fonts',
           'Roboto-Bold.ttf',
