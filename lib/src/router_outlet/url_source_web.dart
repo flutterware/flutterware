@@ -13,23 +13,29 @@ class UrlSourceWeb implements UrlSource {
   final _onChangeController = StreamController<PagePath>.broadcast();
   late PagePath _current;
 
-  UrlSourceWeb() {
-    setUrlStrategy(null);
+  /// Flutter takes one strategy for the life of the page, and asserts on a
+  /// second.
+  static bool _hasAddress = false;
 
-    html.window.addEventListener(
-      'hashchange',
-      () {
-        var path = _getHash();
-        // Path with extra should not be replaced with the event triggered
-        // by the change in the hash
-        if (!path.equalsWithoutExtra(_current)) {
-          go(path);
-        }
-      }.toJS,
-    );
+  UrlSourceWeb() {
+    if (!_hasAddress) setUrlStrategy(null);
+    _hasAddress = true;
+
+    html.window.addEventListener('hashchange', _onHashChange);
 
     _current = _getHash();
   }
+
+  // One function for both calls: `toJS` makes a new one each time, and the
+  // window only removes the one it was given.
+  late final _onHashChange = () {
+    var path = _getHash();
+    // Path with extra should not be replaced with the event triggered
+    // by the change in the hash
+    if (!path.equalsWithoutExtra(_current)) {
+      go(path);
+    }
+  }.toJS;
 
   PagePath _getHash() {
     var hash = html.window.location.hash;
@@ -78,6 +84,7 @@ class UrlSourceWeb implements UrlSource {
 
   @override
   void dispose() {
+    html.window.removeEventListener('hashchange', _onHashChange);
     _onChangeController.close();
   }
 }

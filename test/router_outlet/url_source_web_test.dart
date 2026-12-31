@@ -1,6 +1,9 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
+import 'dart:js_interop';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutterware/src/router_outlet/path.dart';
 import 'package:flutterware/src/router_outlet/url_source_web.dart';
@@ -39,5 +42,24 @@ void main() {
     expect(web.window.location.hash, '#/detail/1?tab=2');
     expect(web.window.history.length, length);
     source.dispose();
+  });
+
+  test('once disposed, no longer follows the address', () async {
+    var source = UrlSourceWeb();
+    source.dispose();
+
+    var moved = Completer<void>();
+    // Its own listener would run before this one, and throw.
+    web.window.addEventListener(
+      'hashchange',
+      () {
+        moved.complete();
+      }.toJS,
+      web.AddEventListenerOptions(once: true),
+    );
+    web.window.location.hash = '/elsewhere';
+    await moved.future;
+
+    expect('${source.current}', isNot('/elsewhere'));
   });
 }
