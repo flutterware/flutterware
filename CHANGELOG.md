@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Router: an app that takes a `RouterRoot` or a `RouterOutlet` off the page and
+  puts another in no longer reports `Cannot add new events after calling close`
+  each time the address changes, nor `Cannot set URL strategy a second time` in
+  a debug build. The one taken off stops listening to the browser.
 - Previews: `fw run previews screenshot` works again with Flutter 3.52, where it
   failed after 30 seconds with a `TimeoutException`. The engine now reads its
   VM service from a file, which the preview's process did not have. The previews
